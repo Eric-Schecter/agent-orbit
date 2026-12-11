@@ -327,8 +327,14 @@ function purposeGraph(){
   n.x=chosen?w*.36:w*(.5+n.dir*(.185+.052*Math.sin(Math.PI*step)))
   n.y=chosen?cy:57+step*(h-103)
   n.r=chosen?30:Math.max(11,Math.min(21,(h-110)/amount*.31,12+Math.log2(n.count+1)))
-  n.preview=chosen?[]:
-   recentObjects([...n.objects.values()].sort((a,b)=>b.t-a.t))
+  // Count active objects across all pages, including the focused view.
+  const active=recentObjects(n.objects.values())
+  n.preview=chosen?[]:active.sort((a,b)=>b.t-a.t)
+  n.tooltip=[n.purpose+' · '+n.count.toLocaleString('en-US')+' actions',
+   'Total objects: '+n.objects.size.toLocaleString('en-US'),
+   'Active objects: '+active.length.toLocaleString('en-US'),
+   chosen?'Click to return':'Click to view all'].join('\n')
+  if(!tip.hidden&&hovered?.purpose===n.purpose&&tip.textContent!==n.tooltip)tip.textContent=n.tooltip
   n.preview.forEach((obj,j)=>{
    const step=(h-103)/amount, width=compact?52:Math.min(98,w*.098)
    const first=n.r+width+4+Math.min(compact?28:52,w*.055)
@@ -439,15 +445,14 @@ function paintPurpose(c,w,h,circle,label){
   disc(n,col)
   if(chosen){
    label(n.purpose+' −',n.x,n.y+n.r+19,col,'600 13px',95)
-   hits.push({x:n.x,y:n.y,w:44,h:n.r+24,purpose:n.purpose,text:n.purpose+' · All purposes'})
+   hits.push({x:n.x,y:n.y,w:44,h:n.r+24,purpose:n.purpose,text:n.tooltip})
    continue
   }
   const compact=w<680
   const width=compact?52:Math.min(98,w*.098)
   const lx=n.x+n.dir*(n.r+width/2+4)
-  const summary=n.objects.size>n.preview.length?' +'+(n.objects.size-n.preview.length):''
-  label(n.purpose+(compact?'':summary),lx,n.y+4,col,'600 12px',width)
-  hits.push({x:(n.x+lx)/2,y:n.y,w:Math.abs(n.x-lx)/2+Math.max(n.r,width/2),h:n.r+3,purpose:n.purpose,text:n.purpose+' · '+n.count+' actions\n'+n.objects.size+' objects · Click to view all'})
+  label(n.purpose,lx,n.y+4,col,'600 12px',width)
+  hits.push({x:(n.x+lx)/2,y:n.y,w:Math.abs(n.x-lx)/2+Math.max(n.r,width/2),h:n.r+3,purpose:n.purpose,text:n.tooltip})
   for(const o of n.preview){
    const anchor={x:lx+n.dir*width/2,y:n.y,r:0,opacity:n.opacity}
    c.globalAlpha=1
