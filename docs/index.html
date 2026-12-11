@@ -203,5 +203,7 @@ function clearLegacyRoute(){
 clearLegacyRoute()
 window.addEventListener('hashchange',clearLegacyRoute)
 </script>
-<script src="./network.js"></script>
+<!-- Older cached scripts still write to this hidden element. -->
+<span id="hint" hidden></span>
+<script src="./network.js?v=5c557bd"></script>
 </html>
