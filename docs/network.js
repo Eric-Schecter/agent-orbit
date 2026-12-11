@@ -751,17 +751,84 @@ function canvas(id){
  const c=el.getContext('2d');c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h)
  return [c,w,h]
 }
+const track=$('track'),barTip=$('barTip'),barGuide=$('barGuide')
+let barData=null,barX=null
+function hideBar(){
+ barX=null
+ barTip.hidden=barGuide.hidden=true
+}
+function showBar(){
+ if(barX===null||!barData)return
+ const {from,to,bins}=barData,rect=track.getBoundingClientRect()
+ const x=barX-rect.left
+ if(x<0||x>rect.width||!rect.width)return hideBar()
+ const i=Math.min(bins.length-1,Math.floor(x*bins.length/rect.width))
+ const b=bins[i],step=(to-from)/bins.length
+ const left=Math.ceil(from+i*step),right=i===bins.length-1?to:Math.ceil(from+(i+1)*step)
+ const timeText=t=>clock(t)+(step<1000?'.'+String(new Date(t).getMilliseconds()).padStart(3,'0'):'')
+ const fmt=n=>n.toLocaleString('en-US')
+ $('barTime').textContent=date(left)+'  '+timeText(left)+' – '+(date(left)===date(right)?'':date(right)+'  ')+timeText(right)
+ $('barEvents').textContent=fmt(b.count)
+ $('barTokens').textContent=b.samples?fmt(b.total):b.count?'Unavailable':'0'
+ $('barCache').textContent=b.input?(100*b.cached/b.input).toFixed(1)+'%':'—'
+ barTip.hidden=barGuide.hidden=false
+ barGuide.style.left=(i*rect.width/bins.length)+'px'
+ barGuide.style.width=rect.width/bins.length+'px'
+ barTip.style.left=Math.max(8,Math.min(innerWidth-barTip.offsetWidth-8,barX-barTip.offsetWidth/2))+'px'
+ const top=track.parentElement.getBoundingClientRect().top
+ barTip.style.top=(top>barTip.offsetHeight+10?top-barTip.offsetHeight-8:rect.bottom+8)+'px'
+}
+// Use the same full-width coordinate system as the bars, including the endpoints.
+const slider=$('seek')
+function scrub(e){
+ const rect=track.getBoundingClientRect()
+ const fraction=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width))
+ slider.value=Math.round(100000*fraction)
+ seek(start+(end-start)*fraction)
+}
+slider.addEventListener('pointerdown',e=>{
+ if(!e.isPrimary||e.button!==0)return
+ e.preventDefault();slider.focus({preventScroll:true})
+ slider.setPointerCapture(e.pointerId)
+ scrub(e)
+})
+track.addEventListener('pointermove',e=>{
+ if(slider.hasPointerCapture(e.pointerId))scrub(e)
+ barX=e.clientX;showBar()
+})
+slider.addEventListener('pointerup',e=>{
+ if(slider.hasPointerCapture(e.pointerId)){scrub(e);slider.releasePointerCapture(e.pointerId)}
+})
+track.addEventListener('pointerleave',hideBar)
+track.addEventListener('pointercancel',hideBar)
+track.addEventListener('pointerup',e=>{if(e.pointerType==='touch')hideBar()})
+window.addEventListener('blur',hideBar)
+window.addEventListener('scroll',hideBar)
+function timelineBins(data,from,to,n){
+ const bins=Array.from({length:n},()=>({count:0,total:0,input:0,cached:0,samples:0,link:false}))
+ const seen=new Set()
+ for(const row of data){
+  if(row[0]<from||row[0]>to)continue
+  const j=Math.min(n-1,Math.floor((row[0]-from)/Math.max(1,to-from)*n))
+  const b=bins[j],u=row[8]
+  b.count++
+  if(row[3])b.link=true
+  if(!u||seen.has(u.group))continue
+  seen.add(u.group)
+  b.samples++;b.total+=u.total;b.input+=u.input;b.cached+=u.cached
+ }
+ return bins
+}
 function timeline(){
  const [c,w,h]=canvas('bars'),n=Math.max(1,Math.floor(w/5))
- const bins=byTokens?tokenBins(rows,rows.length,8,start,end,n).bins:Array(n).fill(0),marks={}
- if(!byTokens)for(const [t,a,k,b] of rows){
-  const j=Math.min(n-1,Math.floor((t-start)/(end-start)*n))
-  bins[j]++;if(b)marks[j]='#ffbe77'
- }
+ const stats=timelineBins(rows,start,end,n)
+ barData={from:start,to:end,bins:stats}
+ showBar()
+ const bins=stats.map(b=>byTokens?b.total:b.count)
  const peak=Math.max(1,...bins),ratio=(state.time-start)/(end-start)
  bins.forEach((v,i)=>{
   const height=v?4+Math.sqrt(v/peak)*(h-10):2
-  c.fillStyle=marks[i]||(i/n<=ratio?(byTokens?'#52d8b1':'#5ba7d6'):'#34485e')
+  c.fillStyle=!byTokens&&stats[i].link?'#ffbe77':(i/n<=ratio?(byTokens?'#52d8b1':'#5ba7d6'):'#34485e')
   c.fillRect(i*w/n,h-height,3,height)
  })
  c.fillStyle='#bdeaff';c.fillRect(Math.min(w-2,ratio*w),0,2,h)
@@ -1050,7 +1117,7 @@ function draw(){
  const [c,w,h]=canvas('graph')
  const z=state.zoom
  hits=[]
- c.fillStyle='#97b9dc24'
+ c.fillStyle='#97b9dc18'
  for(let x=12;x<w;x+=24)for(let y=12;y<h;y+=24)c.fillRect(x,y,1,1)
  c.save()
  c.translate(w/2+state.x,h/2+state.y);c.scale(z,z);c.translate(-w/2,-h/2)
@@ -1062,7 +1129,7 @@ function draw(){
  function label(text,x,y,col,font='12px',maxWidth=170){
   c.font=font+' -apple-system,sans-serif';c.textAlign='center'
   const width=Math.min(maxWidth,c.measureText(text).width)
-  c.fillStyle='#0d1724ee';c.beginPath();c.roundRect(x-width/2-4,y-12,width+8,17,4);c.fill()
+  c.fillStyle='#0c1621bf';c.beginPath();c.roundRect(x-width/2-4,y-12,width+8,17,4);c.fill()
   c.fillStyle=col;c.fillText(text,x,y,maxWidth)
  }
  paintDepartures(c,circle,label)
