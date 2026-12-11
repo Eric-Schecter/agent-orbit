@@ -30,7 +30,7 @@ function toolName(s){
 }
 const title=document.querySelector('main .title')
 title.id='networkTitle'
-title.innerHTML='<button id="world">Overview</button><span class="crumb">›</span><select id="project" aria-label="Project"></select><span class="crumb">›</span><select id="agent" aria-label="Session"></select>'
+title.innerHTML='<span class="crumb">›</span><select id="project" aria-label="Project"></select><span class="crumb">›</span><select id="agent" aria-label="Session"></select><button id="clearFilters" hidden>Clear filters</button>'
 $('platform').id='mapTools'
 $('mapTools').innerHTML='<button id="out" aria-label="Zoom out">−</button><button id="fit">Reset</button><button id="in" aria-label="Zoom in">＋</button>'
 const tip=el('div',document.querySelector('.stage'),'')
@@ -361,7 +361,6 @@ function purposeGraph(){
  })
  network={models,purposes,visible,current,direct}
  $('heading').textContent=chosen?'Activity by purpose  /  '+chosen:'Activity by purpose'
- $('hint').textContent=chosen?'Click an object to jump to its latest action':'Click a purpose for objects or a model for sessions'
  $('stats').replaceChildren()
  const metrics=chosen?[['Actions',current?.count||0],['With objects',current?.known||0],['Objects',objects.length]]:
   [['Sessions',ids.size],['Purposes',purposes.length],['Events',cursor]]
@@ -489,10 +488,11 @@ function select(project='',agent=''){
   state.time=before>=start&&before<=end?before:end
  }
 }
-$('world').onclick=()=>select()
+function updateClearFilters(){$('clearFilters').hidden=!(state.project||state.agent||state.filter)}
+$('clearFilters').onclick=()=>select()
 $('project').onchange=e=>select(e.target.value)
 $('agent').onchange=e=>select(e.target.value?agents[e.target.value][1]:state.project,e.target.value)
-$('filter').onchange=e=>{state.filter=e.target.value;dirty=true}
+$('filter').onchange=e=>{state.filter=e.target.value;updateClearFilters();dirty=true}
 $('fit').onclick=resetMap
 function zoom(f,x=0,y=0){
  const old=state.zoom
@@ -538,12 +538,11 @@ function rebuild(changed=false){
  if(state.live)state.time=end
  else if(changed)state.time=rows[0]?.[0]||start
  state.time=Math.max(start,Math.min(end,state.time))
- $('world').classList.toggle('chosen',!state.project)
+ updateClearFilters()
  $('heading').textContent=state.agent?'Session activity':state.project?'Project activity':'All activity'
  $('history').classList.toggle('on',!state.live)
  $('live').classList.toggle('on',state.live)
  for(const id of ['play','speed','skip'])$(id).disabled=state.live
- $('hint').textContent=state.agent?'Click a session to switch or drag to pan':'Click a model to expand or a session for details'
  dirty=true
 }
 function mode(live){
@@ -637,7 +636,7 @@ const deviceSelect=document.createElement('select')
 deviceSelect.id='device';deviceSelect.setAttribute('aria-label','Device')
 option(deviceSelect,'','All devices')
 for(const d of devices)option(deviceSelect,d.name,d.name)
-$('world').after(deviceSelect)
+title.prepend(deviceSelect)
 deviceSelect.onchange=()=>{state.device=deviceSelect.value;select()}
 const connect=document.createElement('a')
 connect.href=base+'/pair';connect.textContent='Connect devices';connect.className='connect'

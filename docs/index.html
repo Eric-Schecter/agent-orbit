@@ -8,18 +8,18 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse 63% 65% at 39% 46%,#112338 0%,#0b1421 57%,#080e17 100%) fixed;color:#edf2fc;font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;--line:#222b39;--muted:#93a2bb;--blue:#66cafc;color-scheme:dark}
 button,select{font:inherit;cursor:pointer;background:#131b28;border:1px solid #2a3546;color:inherit;border-radius:8px;padding:8px 12px;max-width:100%}button:hover,select:hover{border-color:#63819e}button:disabled{opacity:.38;cursor:default}button:focus-visible,select:focus-visible{outline:2px solid var(--blue)}
-header,.row,.brand,nav,.metrics,.legend,.controls,.title,.tag{display:flex;align-items:center;gap:12px}header{height:68px;padding:0 3%;justify-content:space-between}.brand{font-size:21px;font-weight:650;letter-spacing:-.6px}.brand small{font-size:13px;font-weight:400;letter-spacing:1px;border-left:1px solid #364153;padding-left:14px;color:#aab8cf}
+header,.row,.brand,nav,.metrics,.legend,.controls,.title,.tag{display:flex;align-items:center;gap:12px}body{display:flex;flex-direction:column;height:100dvh}header{min-height:68px;flex-wrap:wrap;padding:10px 3%;justify-content:space-between}.brand{font-size:21px;font-weight:650;letter-spacing:-.6px}.brand small{font-size:13px;font-weight:400;letter-spacing:1px;border-left:1px solid #364153;padding-left:14px;color:#aab8cf}
 nav{padding:3px;background:#101620;border:1px solid var(--line);border-radius:10px;gap:1px}nav button{background:none;border:0;color:var(--muted);font-size:13px;padding:7px 18px}nav .on{color:#f5f8ff;background:#283447;box-shadow:0 2px 5px #0003}
 #health,.muted,.legend,small{color:var(--muted);font-size:12px}.led,.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor}.led{color:#60dfb5;box-shadow:0 0 9px #60dfb588;margin-right:8px}
-main{width:94%;margin:auto;display:grid;grid-template-rows:auto minmax(390px,1fr) auto;height:calc(100dvh - 68px);padding:20px 0 22px;gap:16px}
+main{width:94%;margin:auto;display:grid;grid-template-rows:auto minmax(390px,1fr) auto;flex:1 0 0;min-height:560px;padding:20px 0 22px;gap:16px}
 .row{justify-content:space-between}.title{min-width:0}.metrics{gap:24px}.metrics b{font:500 21px ui-monospace,monospace;margin-left:8px;color:#edf4ff}
 .stage,aside{overflow:hidden}.workspace{display:grid;grid-template-columns:minmax(0,1fr) 322px;min-height:0;gap:14px}
 .stage{position:relative}canvas{display:block;width:100%;height:100%}.stage canvas{position:absolute;inset:0}
 .overlay{position:absolute;pointer-events:none;inset:16px 4px auto;display:flex;justify-content:space-between;align-items:flex-start}h2{font-size:15px;font-weight:550;margin:0}.legend{position:absolute;bottom:18px;left:22px;gap:18px;pointer-events:none}.legend span{display:flex;align-items:center;gap:7px}.tag{gap:7px;color:#aac6e2;font:12px ui-monospace,monospace}
 aside{display:flex;flex-direction:column;min-height:0}.feedhead{padding:17px 16px;border-bottom:1px solid var(--line)}#filter{font-size:12px;padding:5px 7px}#feed{overflow:auto;scrollbar-width:thin;flex:1}#feed button{text-align:left;width:100%;display:grid;grid-template-columns:8px 1fr auto;gap:9px;align-items:center;padding:14px 16px;background:transparent;border:0;border-bottom:1px solid #8fb5e012;border-radius:0;font-size:13px}#feed button:hover{background:#76baff0b}#feed button:first-child{background:linear-gradient(90deg,#71bfff0f,transparent)}#feed strong{font-weight:500;overflow-wrap:anywhere}#feed small{grid-column:2/4;overflow-wrap:anywhere}time,#clock,#range{font-family:ui-monospace,monospace;font-variant-numeric:tabular-nums}time{color:#8698b2;font-size:11px}.empty{padding:22px;color:var(--muted);line-height:1.8}
-.timeline{padding:8px 0 0}.controls{gap:10px}#play{background:#83d6ff;border:0;color:#0a1c2a;border-radius:50%;height:36px;width:36px;padding:0;font-size:16px}#clock{font-size:18px}#date{margin-left:7px}#speed,#skip{font-size:12px;padding:7px 9px}#track{height:52px;position:relative;margin:8px 0 4px}#seek{touch-action:none;position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:ew-resize}#range{font-size:11px;color:#92a3bc}#hint{max-width:46%;text-align:right;line-height:1.6}#detail{position:absolute;right:16px;bottom:15px;background:#172337;border-color:#394e65;font-size:12px}
+.timeline{padding:8px 0 0}.controls{gap:10px}#play{background:#83d6ff;border:0;color:#0a1c2a;border-radius:50%;height:36px;width:36px;padding:0;font-size:16px}#clock{font-size:18px}#date{margin-left:7px}#speed,#skip{font-size:12px;padding:7px 9px}#track{height:52px;position:relative;margin:8px 0 4px}#seek{touch-action:none;position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:ew-resize}#range{font-size:11px;color:#92a3bc}#detail{position:absolute;right:16px;bottom:15px;background:#172337;border-color:#394e65;font-size:12px}
 @media(max-width:900px){.workspace{grid-template-columns:1fr 265px}.metrics{gap:10px}.metrics b{font-size:16px}.brand small,#health{display:none}.legend{gap:8px}.title{gap:5px}}
-@media(max-width:720px){main{height:auto;grid-template-rows:auto auto auto}.workspace{display:contents}.stage{height:415px}aside{height:340px;grid-row:4}.timeline{grid-row:3;padding:12px}.row{flex-wrap:wrap}.metrics{width:100%;justify-content:space-between}#hint{max-width:100%;text-align:left}.legend{font-size:10px;left:10px}nav button{padding:7px 10px}.overlay{inset:15px 12px auto}#date{display:none}}
+@media(max-width:720px){body{height:auto}main{flex:auto;grid-template-rows:auto auto auto}.workspace{display:contents}.stage{height:415px}aside{height:340px;grid-row:4}.timeline{grid-row:3;padding:12px}.row{flex-wrap:wrap}.metrics{width:100%;justify-content:space-between}.legend{font-size:10px;left:10px}nav button{padding:7px 10px}.overlay{inset:15px 12px auto}#date{display:none}}
 
 
 #feed small{line-height:1.45}
@@ -27,7 +27,7 @@ aside{display:flex;flex-direction:column;min-height:0}.feedhead{padding:17px 16p
 #networkTitle{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #networkTitle select{max-width:min(23vw,290px);text-overflow:ellipsis;font-size:13px}
 #networkTitle button{font-size:13px}
-#networkTitle .chosen{background:#1a354b;color:#8fdbff;border-color:#366180}
+
 #networkTitle .crumb{color:#637994}
 #graph{touch-action:none}
 #mapTools{display:flex;gap:5px;pointer-events:auto}
@@ -55,8 +55,8 @@ select,select#project,select#agent,select#speed,select#filter,select#rangeSelect
  background-repeat:no-repeat;background-position:right 12px center;text-overflow:ellipsis
 }
 #filter{max-width:55%}.feedhead h2{white-space:nowrap}
-.controls{flex-shrink:0;gap:8px}#hint{font-size:11px;text-align:right}
-@media(max-width:1150px){#hint{display:none}}
+.controls{flex-shrink:0;gap:8px}
+
 @media(max-width:760px){.controls{flex-shrink:1;flex-wrap:wrap}#health,.brand small{display:none}}
 .connect{color:#8ed7ff;text-decoration:none;padding:7px 12px;border:1px solid #44627d;border-radius:8px}
 #device{max-width:155px}
@@ -71,10 +71,14 @@ nav{background:transparent;border:0}nav .on{background:#70bfff16;color:#a4d7ff;b
 #mapTools button{background:transparent;border-color:transparent;color:#abc0d8}
 #mapTools button:hover{background:#86bdff14;color:white}
 @media(max-width:720px){.timeline{padding-inline:0}#barTip{min-width:min(255px,90vw)}}
+@media(max-width:1350px){.brand small{display:none}nav button{padding-inline:10px}}
+@media(max-width:1170px){.controls{order:1;width:100%;justify-content:center;flex-wrap:wrap}}
+@media(max-width:760px){.controls{gap:6px}#clock{font-size:14px}#rangeSelect{font-size:12px}}
 </style>
 <header>
 <div class="brand"><svg width="33" height="33" viewBox="0 0 36 36" fill="none" stroke="#7ed7ff" stroke-width="1.6"><circle cx="18" cy="18" r="12"/><ellipse cx="18" cy="18" rx="17" ry="6" transform="rotate(-36 18 18)"/><circle cx="28" cy="10" r="3" fill="#a6e5ff"/><circle cx="18" cy="18" r="3" fill="#7ed7ff"/></svg>Orbit <small>Agent Monitor</small></div>
 <nav><button id="history">Replay</button><button id="live" class="on">Live</button></nav>
+<div class="controls"><button id="play" aria-label="Play or pause">Ⅱ</button><select id="speed" aria-label="Playback speed"><option>1×</option><option selected>4×</option><option>16×</option><option>64×</option><option>256×</option></select><button id="skip">Next ›</button><button id="tokenMode" aria-pressed="false" title="Switch between event counts and token usage">Events ⇄</button><small id="date"></small><span id="clock"></span></div>
 <div id="health">Reading local logs…</div>
 </header>
 <main>
@@ -85,7 +89,7 @@ nav{background:transparent;border:0}nav .on{background:#70bfff16;color:#a4d7ff;b
 <div class="legend" id="legend"></div><button id="detail" hidden></button></section>
 <aside><div class="row feedhead"><h2>Event feed</h2><select id="filter" aria-label="Event type"></select></div><div class="usageKey"><b id="tokenSum"></b><span>New input</span><span>Cached</span><span>Output</span></div><div id="feed"></div></aside>
 </div>
-<section class="timeline"><div class="row"><div class="controls"><button id="play" aria-label="Play or pause">Ⅱ</button><select id="speed" aria-label="Playback speed"><option>1×</option><option selected>4×</option><option>16×</option><option>64×</option><option>256×</option></select><button id="skip">Next ›</button><button id="tokenMode" aria-pressed="false" title="Switch between event counts and token usage">Events ⇄</button><small id="date"></small><span id="clock"></span></div><small id="hint"></small></div>
+<section class="timeline">
 <div id="track"><canvas id="bars"></canvas><span id="barGuide" hidden></span><input type="range" min="0" max="100000" id="seek" aria-label="Playback position"></div><div class="row" id="range"></div></section>
 </main>
 <div id="barTip" role="tooltip" hidden>
