@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orbit · Agent Monitor</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#090d14;color:#edf2fc;font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;--line:#222b39;--muted:#93a2bb;--blue:#66cafc;color-scheme:dark}
+button,select{font:inherit;cursor:pointer;background:#131b28;border:1px solid #2a3546;color:inherit;border-radius:8px;padding:8px 12px;max-width:100%}button:hover,select:hover{border-color:#63819e}button:disabled{opacity:.38;cursor:default}button:focus-visible,select:focus-visible{outline:2px solid var(--blue)}
+header,.row,.brand,nav,.metrics,.legend,.controls,.title,.tag{display:flex;align-items:center;gap:12px}header{height:68px;padding:0 3%;border-bottom:1px solid var(--line);justify-content:space-between}.brand{font-size:21px;font-weight:650;letter-spacing:-.6px}.brand small{font-size:13px;font-weight:400;letter-spacing:1px;border-left:1px solid #364153;padding-left:14px;color:#aab8cf}
+nav{padding:3px;background:#101620;border:1px solid var(--line);border-radius:10px;gap:1px}nav button{background:none;border:0;color:var(--muted);font-size:13px;padding:7px 18px}nav .on{color:#f5f8ff;background:#283447;box-shadow:0 2px 5px #0003}
+#health,.muted,.legend,small{color:var(--muted);font-size:12px}.led,.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor}.led{color:#60dfb5;box-shadow:0 0 9px #60dfb588;margin-right:8px}
+main{width:94%;margin:auto;display:grid;grid-template-rows:auto minmax(390px,1fr) auto;height:calc(100dvh - 68px);padding:20px 0 22px;gap:16px}
+.row{justify-content:space-between}.title{min-width:0}.metrics{gap:24px}.metrics b{font:500 21px ui-monospace,monospace;margin-left:8px;color:#edf4ff}
+.panel{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#0e141e}.workspace{display:grid;grid-template-columns:minmax(0,1fr) 322px;min-height:0;gap:14px}
+.stage{position:relative;background:radial-gradient(ellipse at 50% 46%,#142337 0%,#0c1421 59%,#0b111b 100%)}canvas{display:block;width:100%;height:100%}.stage canvas{position:absolute;inset:0}
+.overlay{position:absolute;pointer-events:none;inset:20px 22px auto;display:flex;justify-content:space-between;align-items:flex-start}h2{font-size:15px;font-weight:550;margin:0}.legend{position:absolute;bottom:18px;left:22px;gap:18px;pointer-events:none}.legend span{display:flex;align-items:center;gap:7px}.tag{gap:7px;color:#aac6e2;font:12px ui-monospace,monospace}
+aside{display:flex;flex-direction:column;min-height:0}.feedhead{padding:17px 16px;border-bottom:1px solid var(--line)}#filter{font-size:12px;padding:5px 7px}#feed{overflow:auto;scrollbar-width:thin;flex:1}#feed button{text-align:left;width:100%;display:grid;grid-template-columns:8px 1fr auto;gap:9px;align-items:center;padding:14px 16px;background:transparent;border:0;border-bottom:1px solid #1c2533;border-radius:0;font-size:13px}#feed button:hover,#feed button:first-child{background:#162234}#feed strong{font-weight:500;overflow-wrap:anywhere}#feed small{grid-column:2/4;overflow-wrap:anywhere}time,#clock,#range{font-family:ui-monospace,monospace;font-variant-numeric:tabular-nums}time{color:#8698b2;font-size:11px}.empty{padding:22px;color:var(--muted);line-height:1.8}
+.timeline{padding:15px 20px 13px}.controls{gap:10px}#play{background:#83d6ff;border:0;color:#0a1c2a;border-radius:50%;height:36px;width:36px;padding:0;font-size:16px}#clock{font-size:18px}#date{margin-left:7px}#speed,#skip{font-size:12px;padding:7px 9px}#track{height:52px;position:relative;margin:8px 0 4px}#seek{position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:ew-resize}#range{font-size:11px;color:#92a3bc}#hint{max-width:46%;text-align:right;line-height:1.6}#detail{position:absolute;right:16px;bottom:15px;background:#172337;border-color:#394e65;font-size:12px}
+@media(max-width:900px){.workspace{grid-template-columns:1fr 265px}.metrics{gap:10px}.metrics b{font-size:16px}.brand small,#health{display:none}.legend{gap:8px}.title{gap:5px}}
+@media(max-width:720px){main{height:auto;grid-template-rows:auto auto auto}.workspace{display:contents}.stage{height:415px}aside{height:340px;grid-row:4}.timeline{grid-row:3;padding:12px}.row{flex-wrap:wrap}.metrics{width:100%;justify-content:space-between}#hint{max-width:100%;text-align:left}.legend{font-size:10px;left:10px}nav button{padding:7px 10px}.overlay{inset:15px 12px auto}#date{display:none}}
+
+
+#feed small{line-height:1.45}
+@media(max-width:720px){.brand{font-size:16px;gap:4px}nav button{padding:7px}}
+#networkTitle{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#networkTitle select{max-width:min(23vw,290px);text-overflow:ellipsis;font-size:13px}
+#networkTitle button{font-size:13px}
+#networkTitle .chosen{background:#1a354b;color:#8fdbff;border-color:#366180}
+#networkTitle .crumb{color:#637994}
+#graph{touch-action:none}
+#mapTools{display:flex;gap:5px;pointer-events:auto}
+#mapTools button{padding:4px 9px;font-size:13px}
+#networkTip{position:absolute;pointer-events:none;background:#101c2bf7;padding:9px 12px;border:1px solid #364c65;border-radius:7px;max-width:80%;font-size:12px;white-space:pre-line;line-height:1.6;overflow-wrap:anywhere}
+#stats{flex-shrink:0}
+#stats b{font-size:18px}
+#rangeSelect{font-size:12px;padding:6px}
+#legend{flex-wrap:wrap}
+@media(max-width:1050px){#networkTitle select{max-width:19vw}.metrics{gap:10px}#networkTitle{gap:5px}#stats b{font-size:14px}}
+@media(max-width:760px){#networkTitle select{max-width:35vw}#networkTitle{width:100%}#stats{width:100%}.controls{flex-wrap:wrap}#legend{max-width:95%}#networkTitle button{padding:6px}.brand{font-size:15px}nav button{font-size:12px;padding:7px 5px}}
+.usageKey,.usage{display:flex;align-items:center;gap:8px;font:11px -apple-system,sans-serif;font-variant-numeric:tabular-nums;color:#97aec6}
+.usageKey{padding:10px 15px;border-bottom:1px solid #223144;flex-wrap:wrap}
+.usageKey b{flex-basis:100%;margin-right:auto;color:#d7e6f6;font-weight:550}
+.usageKey span:before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:4px}
+.usage{grid-column:2/4;text-align:right;cursor:help}
+.usageTrack{display:flex;flex:1;min-width:28px;height:5px;border-radius:3px;overflow:hidden;background:#243348}
+.usageTrack i:first-child,.usageKey span:first-of-type:before{background:#69baff}
+.usageTrack i:nth-child(2),.usageKey span:nth-of-type(2):before{background:#9187d7}
+.usageTrack i:last-child,.usageKey span:last-child:before{background:#52d8b1}
+#tokenMode[aria-pressed=true]{background:#184339;color:#82efd0}
+select,select#project,select#agent,select#speed,select#filter,select#rangeSelect{
+ appearance:none;-webkit-appearance:none;padding-right:32px;padding-left:10px;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1h8L5 5Z' fill='%23b2c6df'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;background-position:right 12px center;text-overflow:ellipsis
+}
+#filter{max-width:55%}.feedhead h2{white-space:nowrap}
+.controls{flex-shrink:0;gap:8px}#hint{font-size:11px;text-align:right}
+@media(max-width:1150px){#hint{display:none}}
+@media(max-width:760px){.controls{flex-shrink:1;flex-wrap:wrap}#health,.brand small{display:none}}
+.connect{color:#8ed7ff;text-decoration:none;padding:7px 12px;border:1px solid #44627d;border-radius:8px}
+#device{max-width:155px}
+@media(max-width:1100px){#networkTitle select{max-width:16vw}#networkTitle #device{max-width:134px}.metrics{gap:7px}}
+@media(max-width:760px){#networkTitle select{max-width:40vw}.connect{font-size:11px;padding:5px}}
+</style>
+<header>
+<div class="brand"><svg width="33" height="33" viewBox="0 0 36 36" fill="none" stroke="#7ed7ff" stroke-width="1.6"><circle cx="18" cy="18" r="12"/><ellipse cx="18" cy="18" rx="17" ry="6" transform="rotate(-36 18 18)"/><circle cx="28" cy="10" r="3" fill="#a6e5ff"/><circle cx="18" cy="18" r="3" fill="#7ed7ff"/></svg>Orbit <small>Agent Monitor</small></div>
+<nav><button id="history">Replay</button><button id="live" class="on">Live</button></nav>
+<div id="health">Reading local logs…</div>
+</header>
+<main>
+<div class="row"><div class="title"></div><div class="metrics muted" id="stats"></div></div>
+<div class="workspace">
+<section class="panel stage"><canvas id="graph"></canvas>
+<div class="overlay"><h2 id="heading">Agent network</h2><div class="tag" id="platform"></div></div>
+<div class="legend" id="legend"></div><button id="detail" hidden></button></section>
+<aside class="panel"><div class="row feedhead"><h2>Event feed</h2><select id="filter" aria-label="Event type"></select></div><div class="usageKey"><b id="tokenSum"></b><span>New input</span><span>Cached</span><span>Output</span></div><div id="feed"></div></aside>
+</div>
+<section class="panel timeline"><div class="row"><div class="controls"><button id="play" aria-label="Play or pause">Ⅱ</button><select id="speed" aria-label="Playback speed"><option>1×</option><option selected>4×</option><option>16×</option><option>64×</option><option>256×</option></select><button id="skip">Next ›</button><button id="tokenMode" aria-pressed="false" title="Switch between event counts and token usage">Events ⇄</button><small id="date"></small><span id="clock"></span></div><small id="hint"></small></div>
+<div id="track"><canvas id="bars"></canvas><input type="range" min="0" max="100000" id="seek" aria-label="Playback position"></div><div class="row" id="range"></div></section>
+</main>
+<script>
+const tokenButton=document.getElementById('tokenMode')
+let byTokens=false
+tokenButton.onclick=()=>{
+ byTokens=!byTokens
+ tokenButton.setAttribute('aria-pressed',String(byTokens))
+ tokenButton.textContent=byTokens?'Tokens ⇄':'Events ⇄'
+}
+function tokenMeter(row,u,max,selected=false){
+ const box=document.createElement('div')
+ box.className='usage'
+ row.append(box)
+ if(!u){box.textContent='Usage unavailable';return}
+ const fmt=n=>n.toLocaleString('en-US')
+ const parts=[Math.max(0,u.input-u.cached),u.cached,u.output]
+ const shared=u.shared>1?u.shared+' calls share ':''
+ const desc=shared+fmt(u.total)+' tokens'
+ const detail='Model request including cached input\nInput '+fmt(u.input)+' ('+fmt(u.cached)+' cached)\nOutput '+fmt(u.output)+' ('+fmt(u.reasoning)+' reasoning)'+(u.shared>1?'\nShared by '+u.shared+' calls, counted once':'')
+ box.title=detail
+ const track=document.createElement('span')
+ track.className='usageTrack'
+ for(const n of parts){
+  const part=document.createElement('i')
+  part.style.width=100*n/Math.max(max,u.total)+'%'
+  track.append(part)
+ }
+ box.append(track,desc)
+ if(selected){
+  const detailRow=document.createElement('small')
+  detailRow.style.cssText='font-size:11px;line-height:1.7;color:#b9cde4'
+  detailRow.textContent='New input '+fmt(parts[0])+' · Cached '+fmt(parts[1])+' · Output '+fmt(parts[2])+' (reasoning '+fmt(u.reasoning)+')'
+  row.append(detailRow)
+ }
+ box.setAttribute('aria-label',desc+' '+detail)
+}
+function tokenBins(data,limit,slot,from,to,n){
+ const seen=new Set(),bins=new Float64Array(n)
+ let sum=0
+ for(let i=0;i<limit;i++){
+  const r=data[i],u=r[slot]
+  if(!u||r[0]<from||r[0]>to||seen.has(u.group))continue
+  seen.add(u.group)
+  const j=Math.min(n-1,Math.floor((r[0]-from)/Math.max(1,to-from)*n))
+  bins[j]+=u.total
+  sum+=u.total
+ }
+ return {bins,sum}
+}
+function tokenSummary(data,limit,slot,from,to){
+ const {sum}=tokenBins(data,limit,slot,from,to,1)
+ const out=document.getElementById('tokenSum')
+ out.textContent=sum?'Total '+sum.toLocaleString('en-US')+' tokens':'Usage unavailable'
+ out.title='Recorded model usage up to the playhead, including cache. Shared requests count once. Missing samples are excluded.'
+}
+
+// The source and destination are ordered as recorded, including replies.
+const flowColors={spawn:'#70bcff',stop:'#ff7186',dispatch:'#ffb568',reply:'#60ebbf',message:'#70bcff',failure:'#ff7186'}
+const flowNames={spawn:'Spawn',stop:'Stop',dispatch:'Delegate',reply:'Reply',message:'Message',failure:'Failed'}
+function callStats(events,limit,family){
+ const stats=new Map()
+ function add(a,b,key){
+  if(!stats.has(a))stats.set(a,{out:new Map(),into:new Map()})
+  const m=stats.get(a)[key];m.set(b,(m.get(b)||0)+1)
+ }
+ for(let i=0;i<limit;i++){
+  const [,a,k,b]=events[i]
+  if(k!=='dispatch'||!b)continue
+  const x=family(a),y=family(b)
+  if(x===y)continue
+  add(x,y,'out');add(y,x,'into')
+ }
+ return id=>{
+  const s=stats.get(id)
+  if(!s)return '\nNo cross-model calls'
+  const list=m=>[...m].sort((a,b)=>b[1]-a[1]).map(([peer,n])=>peer+' × '+n).join(', ')||'None'
+  return '\nCalled  '+list(s.out)+'\nCalled by  '+list(s.into)
+ }
+}
+function flowMark(c,path,k,col,caption=true){
+ const [x,y]=path(.5),[a,b]=path(.64),[d,e]=path(.65)
+ const angle=Math.atan2(e-b,d-a)
+ c.save();c.globalAlpha=1;c.translate(a,b);c.rotate(angle)
+ c.fillStyle=col;c.beginPath();c.moveTo(7,0);c.lineTo(-5,-5);c.lineTo(-2,0);c.lineTo(-5,5);c.closePath();c.fill()
+ c.restore()
+ if(!caption)return
+ c.save();c.translate(x,y)
+ const dir=1
+ c.translate(-Math.sin(angle)*dir*14,Math.cos(angle)*dir*14)
+ c.fillStyle='#081420f5';c.beginPath();c.roundRect(-17,-9,34,18,5);c.fill()
+ c.textAlign='center';c.font='600 11px -apple-system,sans-serif';c.fillStyle=col;c.fillText(flowNames[k],0,4);c.restore()
+}
+function failedPulse(c,n,f){
+ if(f<0||f>=1)return
+ c.save();c.globalAlpha=1-f*.65;c.fillStyle=flowColors.failure
+ c.shadowBlur=9;c.shadowColor=c.fillStyle
+ c.beginPath();c.arc(n.x+n.r+5+14*f,n.y,4,0,Math.PI*2);c.fill();c.restore()
+}
+
+function clearLegacyRoute(){
+ if(/^#(?:cross|sessions)(?:\/|$)/.test(location.hash))
+  history.replaceState(null,'',location.pathname+location.search)
+}
+clearLegacyRoute()
+window.addEventListener('hashchange',clearLegacyRoute)
+</script>
+<script src="./network.js"></script>
+</html>
