@@ -126,11 +126,17 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 #cloudPanel #cloudNotice{color:#f2c683}
 #cloudNotice:empty{display:none}
 #cloudSignIn{background:#83d6ff;color:#0a1c2a;border-color:transparent;font-weight:550}
-#cloudLocal,#cloudMode{font-size:13px;color:var(--blue);text-underline-offset:3px}
+#cloudLocal,#cloudPublic,#cloudMode{font-size:13px;color:var(--blue);text-underline-offset:3px}
 #cloudMode:not([hidden]){display:inline-block;margin-top:16px}
+#activityLoading{display:none}
+.connecting .stage{background:radial-gradient(circle,#97b9dc18 1px,transparent 1.5px) 0 0/24px 24px}
+.connecting #activityLoading{display:grid;place-content:center;justify-items:center;gap:18px;position:absolute;inset:0;color:#a6bdd4;font-size:13px}
+#activityLoading::before{content:"";width:42px;height:42px;border:1px solid #7ed7ff35;border-top-color:#7ed7ff;border-radius:50%;box-shadow:inset 0 0 14px #64cfff13;animation:orbitLoad 1.3s linear infinite}
+@keyframes orbitLoad{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){#activityLoading::before{animation:none}}
 </style>
 <body class="welcome">
-<header>
+<header id="toolbar">
 <div class="brand"><svg width="33" height="33" viewBox="0 0 36 36" fill="none" stroke="#7ed7ff" stroke-width="1.6"><circle cx="18" cy="18" r="12"/><ellipse cx="18" cy="18" rx="17" ry="6" transform="rotate(-36 18 18)"/><circle cx="28" cy="10" r="3" fill="#a6e5ff"/><circle cx="18" cy="18" r="3" fill="#7ed7ff"/></svg>Orbit <small>Agent Monitor</small></div>
 <nav><button id="history">Replay</button><button id="live" class="on">Live</button></nav>
 <div class="controls"><button id="play" aria-label="Play or pause">Ⅱ</button><select id="speed" aria-label="Playback speed"><option>1×</option><option selected>4×</option><option>16×</option><option>64×</option><option>256×</option></select><button id="skip">Next ›</button><button id="tokenMode" aria-pressed="false" title="Switch between event counts and token usage">Events ⇄</button><small id="date"></small><span id="clock"></span></div>
@@ -147,6 +153,7 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
    <button id="cloudHistory" hidden>Load all history</button>
    <button id="cloudRetry" hidden>Retry</button>
    <button id="cloudSignOut" hidden>Sign out</button>
+   <a id="cloudPublic" href="./" hidden>View public activity</a>
    <a id="cloudLocal" href="?local">Use local folders</a>
   </div>
  </section>
@@ -166,10 +173,11 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
  </section>
 </div>
 <dialog id="sourceDialog" aria-labelledby="sourceTitle"></dialog>
-<main>
+<main id="dashboard">
 <div class="row"><div class="title"></div><div class="metrics muted" id="stats"></div></div>
 <div class="workspace">
 <section class="stage"><canvas id="graph"></canvas>
+<div id="activityLoading">Loading activity…</div>
 <div class="overlay"><h2 id="heading">Agent network</h2><div class="tag" id="platform"></div></div>
 <div class="legend" id="legend"></div><button id="detail" hidden></button></section>
 <aside><div class="row feedhead"><h2>Event feed</h2><select id="filter" aria-label="Event type"></select></div><div class="usageKey"><b id="tokenSum"></b><span>New input</span><span>Cached</span><span>Output</span></div><div id="feed"></div></aside>
@@ -289,6 +297,6 @@ clearLegacyRoute()
 window.addEventListener('hashchange',clearLegacyRoute)
 </script>
 <script src="./sources.js?v=local4"></script>
-<script src="./network.js?v=cloud5"></script>
+<script src="./network.js?v=cloud6"></script>
 </body>
 </html>

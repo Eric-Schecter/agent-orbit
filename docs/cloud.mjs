@@ -52,33 +52,41 @@ export function subscribe(api,db,windowMs,update,failed){
  return ()=>{active=false;stop()}
 }
 
-async function connect(config){
- const [appApi,authApi,api]=await Promise.all(['app','auth','firestore'].map(name=>import(sdkBase+'firebase-'+name+'.js')))
+async function connect(config,ownerMode){
+ // The public dashboard never initializes Auth or restores a saved account.
+ const sdk=name=>import(sdkBase+'firebase-'+name+'.js')
+ const [appApi,api,authApi]=await Promise.all([sdk('app'),sdk('firestore'),ownerMode&&sdk('auth')])
  const app=appApi.initializeApp(config)
+ const client={api,guestFeed:subscribePublic}
+ if(!ownerMode)return {...client,db:api.getFirestore(app)}
  const auth=authApi.initializeAuth(app,{
   persistence:authApi.browserSessionPersistence,
   popupRedirectResolver:authApi.browserPopupRedirectResolver
  })
- return {authApi,auth,api,db:api.getFirestore(app),guestFeed:subscribePublic}
+ return {...client,authApi,auth,db:api.getFirestore(app)}
 }
 
-export async function mountCloud(config,{range,onLogs,size},init=connect){
+export async function mountCloud(config,{range,onLogs,size,ownerMode=false},init=connect){
  const byId=id=>document.getElementById(id)
  const panel=byId('cloudPanel'),dialog=byId('sourceDialog'),manage=byId('manage')
  const signIn=byId('cloudSignIn'),signOut=byId('cloudSignOut'),history=byId('cloudHistory'),retry=byId('cloudRetry')
  const notice=byId('cloudNotice'),allTime=range.querySelector('option[value="0"]')
  let unsubscribe,waiting,client,account,privateFeed=false,version=0
  byId('sourcePanel').hidden=true
+ byId('cloudPublic').hidden=!ownerMode
  panel.hidden=false
  dialog.setAttribute('aria-labelledby','cloudTitle')
  manage.onclick=()=>dialog.showModal()
  byId('closeCloud').onclick=()=>dialog.close()
  dialog.onclick=e=>{if(e.target===dialog)dialog.close()}
- function status(text,detail){
+ function status(text,detail,loading=false){
   byId('health').textContent=text
   byId('cloudStatus').textContent=detail
   const empty=!size()
-  document.body.classList.toggle('welcome',empty)
+  const connecting=loading&&empty&&!ownerMode
+  document.body.classList.toggle('connecting',connecting)
+  document.body.classList.toggle('welcome',empty&&!connecting)
+  byId('dashboard').inert=byId('toolbar').inert=connecting
   if(empty&&dialog.open)dialog.close()
   const host=empty?byId('landing'):dialog
   if(panel.parentElement!==host)host.append(panel)
@@ -86,9 +94,9 @@ export async function mountCloud(config,{range,onLogs,size},init=connect){
  // A Google account alone does not grant access. Wait for a server-confirmed private query.
  function access(owner){
   document.body.classList.toggle('guest',!owner)
-  byId('cloudTitle').textContent=owner?'Private activity':'Public activity'
-  manage.textContent=owner?'Cloud':account?'Guest · Account':'Guest · Sign in'
-  signIn.hidden=!client||Boolean(account)
+  byId('cloudTitle').textContent=owner?'Private activity':ownerMode&&!account?'Owner access':'Public activity'
+  manage.textContent=owner?'Cloud':account?'Guest · Account':'Public'
+  signIn.hidden=!ownerMode||!client||Boolean(account)
   signOut.hidden=!account
   if(owner){
    if(!allTime.parentElement)range.append(allTime)
@@ -117,7 +125,7 @@ export async function mountCloud(config,{range,onLogs,size},init=connect){
   clear()
   if(privateFeed&&code==='permission-denied'){
    privateFeed=false
-   notice.textContent='This account has guest access. Sign out to switch accounts.'
+   notice.textContent='This account has guest access only. Sign out to use the owner account.'
    watch()
    return
   }
@@ -125,6 +133,7 @@ export async function mountCloud(config,{range,onLogs,size},init=connect){
   status('Cloud unavailable','Could not load events. Check your connection or try again later.')
  }
  function watch(event){
+  if(ownerMode&&!account)return
   // Guest range changes retain one listener. An explicit retry, sign-out or
   // account change always discards the previous subscription and its cache.
   const move=event?.type==='change'&&!privateFeed&&unsubscribe?.setWindow
@@ -136,7 +145,7 @@ export async function mountCloud(config,{range,onLogs,size},init=connect){
   const {api,db,guestFeed}=client
   const listen=guest?guestFeed:subscribe
   const ms=Number(range.value)*3600000
-  status('Loading…',guest?'Loading public activity…':ms?'Checking private access…':'Loading full history…')
+  status('Loading…',guest?'Loading public activity…':ms?'Checking private access…':'Loading full history…',true)
   waiting=setTimeout(()=>{
    retry.hidden=false
    status('Connecting…','Still waiting for Firebase. Check your connection or retry.')
@@ -153,7 +162,7 @@ export async function mountCloud(config,{range,onLogs,size},init=connect){
     history.hidden=guest?ms>=week:!ms||Boolean(size()&&!limited)
     const detail=invalid?invalid+' unreadable batches.':limited?'Showing the latest '+recentLimit+' batches. Choose All time for full history.':
       !size()?ms?'No events in this range. Waiting for activity…':'No events yet. Waiting for the collector…':
-      guest?'Guests can replay the last 7 days of anonymized activity. The owner can sign in for full history.':
+      guest?'Watch live activity or replay the last 7 days. All events in this view are anonymized.':
       size().toLocaleString()+' events loaded across full batches. The graph counts events in the selected range up to the playhead.'
     status(offline?'Offline':invalid?'Check data':limited?'Recent batches':'Connected',
       (offline?'Offline. Showing the last update. ':'')+detail)
@@ -167,21 +176,26 @@ export async function mountCloud(config,{range,onLogs,size},init=connect){
   range.dispatchEvent(new Event('change'))
   if(dialog.open)dialog.close()
  }
- retry.onclick=watch
+ retry.onclick=()=>client&&(!ownerMode||account)?watch():location.reload()
  // A restored page must verify access again before showing a previous session.
  window.addEventListener('pagehide',event=>{
   if(event.persisted){
    clear()
-   status('Connecting…','Checking access…')
+   status('Connecting…',ownerMode?'Checking access…':'Loading public activity…',true)
   }
  })
  window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()})
  access(false)
- status('Connecting…','Loading activity…')
+ status('Connecting…',ownerMode?'Checking access…':'Loading public activity…',true)
+ waiting=setTimeout(()=>{
+  retry.hidden=false
+  status('Connecting…','Still connecting. Check your network or retry.')
+ },12000)
  try{
-  client=await init(config)
-  const {authApi,auth}=client
+  client=await init(config,ownerMode)
   range.addEventListener('change',watch)
+  if(!ownerMode)return watch()
+  const {authApi,auth}=client
   signIn.onclick=async()=>{
    signIn.disabled=true
    notice.textContent=''
@@ -212,9 +226,11 @@ export async function mountCloud(config,{range,onLogs,size},init=connect){
    privateFeed=Boolean(current)
    notice.textContent=''
    clear()
-   watch()
+   if(current)watch()
+   else status('Signed out','Sign in with the authorized Google account to view private activity and all history.')
   })
  }catch{
+  clearTimeout(waiting)
   retry.hidden=false
   retry.onclick=()=>location.reload()
   status('Cloud unavailable','Could not connect to Firebase. Try again or open local folders.')

@@ -6,7 +6,9 @@ Watch agent activity, inspect token use and replay past sessions. Serve `docs/` 
 
 Visitors can watch the last six hours without signing in. Choose **Last 7 days → Replay** for the rolling week. The public feed shows timestamps, agent families, purposes, pseudonymous collaboration links and objects, and token statistics. Anyone can copy public data while it is available.
 
-Choose **Guest · Sign in → Sign in with Google** to access the owner's feed. Only the authorized account can select **All time**. **Cloud → Sign out** clears the private view. Other Google accounts remain guests.
+Share the base URL for the public dashboard. It loads without Google sign-in, even in a browser that has an owner session.
+
+Bookmark `?owner` for the owner dashboard and choose **Sign in with Google**. Firestore grants private access and **All time** only to the authorized account. Other accounts remain guests. **Cloud → Sign out** clears the private view.
 
 The collector runs on the computer with the logs. It omits prompts, replies, raw commands, paths and filenames. The owner's feed includes pseudonymous project IDs, tool names and file types. The public feed uses separate aliases and omits those details. Firestore enforces the seven-day limit on reads, even while the collector is offline. Removing a local file does not erase private history.
 

@@ -1233,7 +1233,8 @@ function frame(t){
 $('legend').style.display='none'
 async function boot(){
  const hosted=location.protocol==='https:'||['localhost','127.0.0.1','[::1]'].includes(location.hostname)
- if(!hosted||new URLSearchParams(location.search).has('local')){
+ const params=new URLSearchParams(location.search)
+ if(!hosted||params.has('local')){
   $('health').textContent='Local only'
   $('cloudMode').hidden=!hosted
   $('sourcePanel').hidden=false
@@ -1241,15 +1242,35 @@ async function boot(){
  }
  // Saved folder permissions can reveal local filenames without another prompt.
  // Never open them implicitly when a cloud page fails to load.
+ const ownerMode=params.has('owner')
+ if(ownerMode){
+  $('cloudTitle').textContent='Owner access'
+  $('cloudStatus').textContent='Checking access…'
+  $('cloudPublic').hidden=false
+ }else{
+  // Show the dashboard itself while Firestore loads, with no account prompt.
+  document.body.classList.add('guest','connecting')
+  document.body.classList.remove('welcome')
+  $('dashboard').inert=$('toolbar').inert=true
+  $('manage').textContent='Public'
+  $('date').textContent=date(state.time)
+  $('clock').textContent=clock(state.time)
+  rebuild()
+ }
  $('cloudPanel').hidden=false
  try{
-  const response=await fetch('./firebase-config.json',{cache:'no-store',signal:AbortSignal.timeout(5000)})
+  const [response,{mountCloud}]=await Promise.all([
+   fetch('./firebase-config.json',{cache:'no-store',signal:AbortSignal.timeout(5000)}),
+   import('./cloud.mjs?v=5')
+  ])
   const config=response.ok?await response.json():null
   if(!config?.projectId||!config.apiKey||!config.appId||config.authDomain!==config.projectId+'.firebaseapp.com')
    throw Error('Missing cloud configuration')
-  const {mountCloud}=await import('./cloud.mjs?v=4')
-  await mountCloud(config,{range,onLogs,size:()=>all.length})
+  await mountCloud(config,{range,onLogs,size:()=>all.length,ownerMode})
  }catch{
+  document.body.classList.remove('connecting')
+  document.body.classList.add('welcome')
+  $('dashboard').inert=$('toolbar').inert=false
   $('health').textContent='Cloud unavailable'
   $('cloudStatus').textContent='Could not load cloud activity. Try again or open local folders.'
   $('cloudRetry').hidden=false
