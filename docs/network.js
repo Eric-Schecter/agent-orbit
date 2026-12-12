@@ -41,8 +41,6 @@ function toolName(s){
 const title=document.querySelector('main .title')
 title.id='networkTitle'
 title.innerHTML='<select id="project" aria-label="Project"></select><button id="clearFilters" hidden>Clear filters</button>'
-$('platform').id='mapTools'
-$('mapTools').innerHTML='<button id="out" aria-label="Zoom out">−</button><button id="fit">Reset</button><button id="in" aria-label="Zoom in">＋</button>'
 const tip=el('div',document.querySelector('.stage'),'')
 tip.id='networkTip';tip.hidden=true
 const range=document.createElement('select')
@@ -517,7 +515,22 @@ function paintPurpose(c,w,h,circle,label){
  else if(chosen&&!visible.length)label('No objects recorded',w*.73,h*.51,'#9fb1c9','12px',w*.38)
 }
 
-function resetMap(){state.zoom=1;state.x=state.y=0;hovered=null;tip.hidden=true;dirty=true}
+function updateMapControls(){
+ // Opposite wheel steps can leave a fractional pixel of drift.
+ const centered=Math.abs(state.zoom-1)<1e-8&&Math.hypot(state.x,state.y)<.01
+ if(centered){state.zoom=1;state.x=state.y=0}
+ $('fit').hidden=purposeMode||centered
+ hovered=null
+ tip.hidden=true
+}
+function resetMap(){
+ state.zoom=1;state.x=state.y=0
+ drag=null
+ graph.classList.toggle('exploring',!purposeMode)
+ graph.style.cursor=''
+ updateMapControls()
+ dirty=true
+}
 function select(project='',agent='',keepBranch=false){
  chosen='';page=0
  expanded.clear()
@@ -549,8 +562,8 @@ function zoom(f,x=0,y=0){
  const old=state.zoom
  state.zoom=Math.min(8,Math.max(.45,old*f))
  state.x=x-(x-state.x)*state.zoom/old;state.y=y-(y-state.y)*state.zoom/old
+ updateMapControls()
 }
-$('out').onclick=()=>zoom(.8);$('in').onclick=()=>zoom(1.25)
 function updateProjects(){
  const project=$('project')
  if(guestView||(all.length&&document.activeElement===project))return
@@ -1312,16 +1325,31 @@ function hit(e){
  return hits.find(n=>n.action&&near(n))||[...hits].reverse().find(near)
 }
 const graph=$('graph')
-graph.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.15:1/1.15,e.offsetX-graph.clientWidth/2,e.offsetY-graph.clientHeight/2)}
+graph.onwheel=e=>{
+ if(purposeMode||!e.deltaY)return
+ e.preventDefault()
+ zoom(e.deltaY<0?1.15:1/1.15,e.offsetX-graph.clientWidth/2,e.offsetY-graph.clientHeight/2)
+}
 graph.onpointerdown=e=>{
- drag={x:e.clientX,y:e.clientY,left:state.x,top:state.y}
+ if(!e.isPrimary||e.button!==0)return
+ drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:state.x,top:state.y,moved:false}
  graph.setPointerCapture(e.pointerId);tip.hidden=true
 }
 graph.onpointermove=e=>{
- if(drag){state.x=drag.left+e.clientX-drag.x;state.y=drag.top+e.clientY-drag.y;return}
+ if(drag){
+  if(drag.id!==e.pointerId)return
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+  if(!drag.moved&&Math.hypot(dx,dy)<5)return
+  drag.moved=true
+  if(purposeMode)return
+  graph.style.cursor='grabbing'
+  state.x=drag.left+dx;state.y=drag.top+dy
+  updateMapControls()
+  return
+ }
  const target=hit(e)
  hovered=target
- graph.style.cursor=target?'pointer':'grab'
+ graph.style.cursor=target?'pointer':''
  tip.hidden=!target
  if(target){
   tip.textContent=target.text
@@ -1340,11 +1368,13 @@ graph.onpointermove=e=>{
  }
 }
 graph.onpointerup=e=>{
- if(!drag)return
- const click=Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5
+ if(!drag||drag.id!==e.pointerId)return
+ const click=!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5
  drag=null
+ graph.style.cursor=''
+ if(!click)return
  const target=hit(e)
- if(!click||!target)return
+ if(!target)return
  if(target.action)return
  if(target.branchLabel&&!branchView.id)return inspectBranch(target.id)
  if(target.object){seek(target.t);return}
@@ -1359,7 +1389,9 @@ graph.onpointerup=e=>{
   resetMap()
  }else select(state.project,target.id)
 }
-graph.onpointercancel=()=>{drag=null}
+graph.onpointercancel=graph.onlostpointercapture=e=>{
+ if(drag?.id===e.pointerId){drag=null;graph.style.cursor=''}
+}
 graph.onpointerleave=()=>{tip.hidden=true;hovered=null}
 $('speed').onchange=()=>{landings=[];dirty=true}
 new ResizeObserver(()=>{dirty=true}).observe(graph)
