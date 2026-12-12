@@ -103,9 +103,9 @@ export async function mountCloud(config,{range,onLogs,size}){
     if(first||updates.length)onLogs(folder,updates,first)
     history.hidden=!ms||Boolean(size()&&!limited)
     const detail=invalid?invalid+' unreadable batches.':limited?'Showing the latest '+recentLimit+' batches. Choose All time for full history.':
-      size()?'Private activity · '+size().toLocaleString()+' events loaded.':
+      size()?size().toLocaleString()+' events loaded across full batches. The graph counts events in the selected range up to the playhead.':
       ms?'No events in this range. Waiting for activity…':'No events yet. Waiting for the collector…'
-    status(offline?'Offline':limited?'Recent batches':invalid?'Check data':size().toLocaleString()+' events',
+    status(offline?'Offline':invalid?'Check data':limited?'Recent batches':'Connected',
       (offline?'Offline. Showing the last update. ':'')+detail)
    },failed)
   }catch{failed()}
@@ -139,10 +139,16 @@ export async function mountCloud(config,{range,onLogs,size}){
    signIn.disabled=true
    try{await authApi.signInWithPopup(auth,new authApi.GoogleAuthProvider())}
    catch(e){
-    const message=e.code==='auth/popup-blocked'?'Allow pop-ups to sign in with Google.':
-     e.code==='auth/unauthorized-domain'?'This site is not authorized for sign-in.':
-     e.code==='auth/popup-closed-by-user'?'Sign in to view your private activity.':'Sign-in failed. Try again or use local folders.'
-    status('Private feed',message)
+    const issue=/^auth\/[a-z-]+$/.test(e.code)?e.code.slice(5):'unknown'
+    const message={
+     'popup-blocked':'Allow pop-ups to sign in with Google.',
+     'unauthorized-domain':'This site is not authorized for sign-in.',
+     'popup-closed-by-user':'Sign in to view your private activity.',
+     'web-storage-unsupported':'Allow browser storage for this site to sign in.',
+     'network-request-failed':'Google sign-in could not connect. Check your network and try again.',
+     'operation-not-allowed':'Google sign-in is disabled for this project.'
+    }[issue]
+    status('Private feed',message||'Sign-in failed ('+issue+'). Try again or use local folders.')
    }finally{signIn.disabled=false}
   }
   signOut.onclick=async()=>{

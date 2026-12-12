@@ -1239,7 +1239,7 @@ async function boot(){
   const config=response.ok?await response.json():null
   if(!config?.projectId||!config.apiKey||!config.appId||config.authDomain!==config.projectId+'.firebaseapp.com')
    throw Error('Missing cloud configuration')
-  const {mountCloud}=await import('./cloud.mjs?v=1')
+  const {mountCloud}=await import('./cloud.mjs?v=2')
   await mountCloud(config,{range,onLogs,size:()=>all.length})
  }catch{
   $('health').textContent='Cloud unavailable'
