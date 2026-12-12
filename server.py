@@ -257,8 +257,8 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path=='/':
             body=(ROOT/'docs'/'index.html').read_bytes()
             mime='text/html'
-        elif url.path=='/network.js':
-            body=(ROOT/'docs'/'network.js').read_bytes()
+        elif url.path in ('/network.js','/codex-worker.js'):
+            body=(ROOT/'docs'/url.path[1:]).read_bytes()
             mime='application/javascript'
         elif url.path in ('/network','/windows'):
             if url.path=='/windows' and not SSH_HOST:

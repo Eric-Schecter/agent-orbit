@@ -79,7 +79,7 @@ nav{background:transparent;border:0}nav .on{background:#70bfff16;color:#a4d7ff;b
 <div class="brand"><svg width="33" height="33" viewBox="0 0 36 36" fill="none" stroke="#7ed7ff" stroke-width="1.6"><circle cx="18" cy="18" r="12"/><ellipse cx="18" cy="18" rx="17" ry="6" transform="rotate(-36 18 18)"/><circle cx="28" cy="10" r="3" fill="#a6e5ff"/><circle cx="18" cy="18" r="3" fill="#7ed7ff"/></svg>Orbit <small>Agent Monitor</small></div>
 <nav><button id="history">Replay</button><button id="live" class="on">Live</button></nav>
 <div class="controls"><button id="play" aria-label="Play or pause">Ⅱ</button><select id="speed" aria-label="Playback speed"><option>1×</option><option selected>4×</option><option>16×</option><option>64×</option><option>256×</option></select><button id="skip">Next ›</button><button id="tokenMode" aria-pressed="false" title="Switch between event counts and token usage">Events ⇄</button><small id="date"></small><span id="clock"></span></div>
-<div id="health">Reading local logs…</div>
+<div id="health">Choose a folder</div>
 </header>
 <main>
 <div class="row"><div class="title"></div><div class="metrics muted" id="stats"></div></div>
@@ -203,7 +203,5 @@ function clearLegacyRoute(){
 clearLegacyRoute()
 window.addEventListener('hashchange',clearLegacyRoute)
 </script>
-<!-- Older cached scripts still write to this hidden element. -->
-<span id="hint" hidden></span>
-<script src="./network.js?v=5c557bd"></script>
+<script src="./network.js?v=codex1"></script>
 </html>

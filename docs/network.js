@@ -30,7 +30,7 @@ function toolName(s){
 }
 const title=document.querySelector('main .title')
 title.id='networkTitle'
-title.innerHTML='<span class="crumb">›</span><select id="project" aria-label="Project"></select><span class="crumb">›</span><select id="agent" aria-label="Session"></select><button id="clearFilters" hidden>Clear filters</button>'
+title.innerHTML='<select id="project" aria-label="Project"></select><span class="crumb">›</span><select id="agent" aria-label="Session"></select><button id="clearFilters" hidden>Clear filters</button>'
 $('platform').id='mapTools'
 $('mapTools').innerHTML='<button id="out" aria-label="Zoom out">−</button><button id="fit">Reset</button><button id="in" aria-label="Zoom in">＋</button>'
 const tip=el('div',document.querySelector('.stage'),'')
@@ -38,8 +38,8 @@ tip.id='networkTip';tip.hidden=true
 const range=document.createElement('select')
 range.id='rangeSelect';range.setAttribute('aria-label','Time range')
 for(const [v,text] of [[1,'Last hour'],[6,'Last 6 hours'],[24,'Last 24 hours'],[168,'Last 7 days'],[0,'All time']])option(range,v,text)
-range.value=location.protocol==='https:'?'0':'6'
-if(range.value==='0')state.window=0
+range.value='6'
+
 $('clock').after(range)
 $('filter').replaceChildren();option($('filter'),'','All events')
 option($('filter'),'scripts','Script details')
@@ -550,7 +550,7 @@ function mode(live){
  rebuild(true)
 }
 $('live').onclick=()=>mode(true);$('history').onclick=()=>mode(false)
-range.onchange=()=>{state.window=Number(range.value)*hour;rebuild(true)}
+range.onchange=()=>{initialRange=false;state.window=Number(range.value)*hour;rebuild(true)}
 $('play').onclick=()=>{preview=null;if(state.time>=end)state.time=start;state.playing=!state.playing;dirty=true}
 $('skip').onclick=()=>{landings=[];preview=null;state.playing=false;state.time=rows[find(state.time)]?.[0]||end;dirty=true}
 // A feed preview animates one row while the historical cursor stays fixed.
@@ -569,151 +569,120 @@ function seek(t){
  state.playing=false;state.time=t;dirty=true
 }
 $('seek').oninput=e=>seek(start+(end-start)*Number(e.target.value)/100000)
-// Translate generated event metadata while preserving user filenames and project names.
-const eventLabels={
- "阅读": "Read",
- "搜索": "Search",
- "创作": "Edit",
- "构建": "Build",
- "验证": "Verify",
- "调试": "Debug",
- "媒体生成": "Media",
- "协作": "Collaboration",
- "版本管理": "Git",
- "性能测试": "Benchmark",
- "启动应用": "Launch",
- "运行脚本": "Scripts",
- "运行跟踪": "Processes",
- "进度同步": "Progress",
- "图像分析": "Images",
- "批量操作": "Batch",
- "网络请求": "Network",
- "浏览器操作": "Browser",
- "其他": "Other",
- "启动本地服务并打开界面": "Start local service and open UI",
- "测试命令分类和事件解析": "Test command and event parsing",
- "检查事件合并与会话关联": "Check event merging and session links",
- "检查本机服务的接口响应": "Check local API response",
- "查询会话索引与调用记录": "Query session and call history",
- "轮询图片任务并解码保存精灵帧": "Poll image job and save sprite frames",
- "统计各帧不透明像素的连续区间": "Measure opaque pixel runs",
- "对比参考帧和工作帧的轮廓差异": "Compare frame silhouettes",
- "计算画面与基准帧的像素差异": "Compare pixels with reference",
- "解码精灵帧并检查像素颜色与透明度": "Inspect sprite colors and alpha",
- "解码视频帧并统计像素亮度": "Measure video frame brightness",
- "拼接精灵帧并用最近邻缩放预览图": "Assemble sprite preview",
- "录制或抽取特效画面，制作对照图": "Capture VFX comparison",
- "处理并缩放精灵预览图": "Resize sprite preview",
- "检索远程源码树中的相关实现": "Search remote source tree",
- "获取远程文件": "Fetch remote file",
- "解析 XML 工程和节点属性": "Read XML project properties",
- "编译插桩版本，对比基准与实时运行": "Compare instrumented builds",
- "生成测试代码并编译渲染变体": "Build rendering test variants",
- "编译渲染器、着色器或测试目标": "Build renderer or shaders",
- "改变叶节点参数，多轮运行渲染基准": "Benchmark leaf settings",
- "运行渲染对照组并汇总帧耗时": "Benchmark rendering variants",
- "多轮运行并统计 GPU 和帧耗时": "Measure GPU and frame times",
- "采集渲染结果并测量画面差异": "Compare rendered frames",
- "抓取渲染帧用于画面对照": "Capture render frames",
- "对比不同渲染或 Metal 着色器变体": "Compare shader variants",
- "检查代码差异并运行对照测试": "Test code differences",
- "从运行日志汇总性能指标": "Summarize performance logs",
- "检查工作区、源码和已有测试产物": "Inspect workspace and test outputs",
- "查看本地图片或界面截图": "View image or screenshot",
- "启动交互式参数面板": "Launch parameter panel"
-}
-function displayEvent(row){
- row[6]=eventLabels[row[6]]||row[6]||'Other'
- if(row[7])row[7]=eventLabels[row[7]]||row[7]
- row[4]=row[4].replace('退出码','Exit code').replace('连通性测试','Connection test').replace('需要登录','Sign-in required').replace('工具报错','Tool error').replace('返回','reply')
- for(const o of row[5])if(o.type==='terminal')o.label=o.label.replace(/^终端/,'Terminal')
- return row
-}
-const hosted=location.protocol==='https:'
-const base=hosted?'http://127.0.0.1:8765':''
-const devices=[{name:/Mac/.test(navigator.platform)?'Mac':'Local',path:'/network'},{name:'Windows',path:'/windows'}]
-const deviceSelect=document.createElement('select')
-deviceSelect.id='device';deviceSelect.setAttribute('aria-label','Device')
-option(deviceSelect,'','All devices')
-for(const d of devices)option(deviceSelect,d.name,d.name)
-title.prepend(deviceSelect)
-deviceSelect.onchange=()=>{state.device=deviceSelect.value;select()}
-const connect=document.createElement('a')
-connect.href=base+'/pair';connect.textContent='Connect devices';connect.className='connect'
-$('health').before(connect);connect.hidden=true
-let token=hosted?sessionStorage.getItem(location.pathname+'orbit.session'):''
-let pairCode=hosted?new URLSearchParams(location.hash.slice(1)).get('pair'):''
-if(pairCode)history.replaceState(null,'',location.pathname)
-function requireConnection(message){
- connect.hidden=false
- $('health').textContent=message
- $('feed').replaceChildren()
- el('div',$('feed'),'Start Orbit on this computer, then choose Connect devices. Allow local network access when prompted.','empty')
-}
-function fromDevice(data,device){
- const prefix=id=>id?id+'@'+device:''
- const agents=Object.fromEntries(Object.entries(data.agents).map(([id,a])=>[prefix(id),[...a.slice(0,4),device]]))
- for(const row of data.rows){
-  row[1]=prefix(row[1]);row[3]=prefix(row[3])
-  for(const obj of row[5])if(obj.key)obj.key=prefix(obj.key)
-  if(row[8])row[8].group=prefix(row[8].group)
-  displayEvent(row)
+const openFolder=el('button',document.querySelector('header'),'Open Codex folder','connect')
+$('health').before(openFolder)
+const intro=el('div',$('feed'),'','empty')
+el('strong',intro,'Connect Codex')
+el('p',intro,'Choose the sessions folder inside .codex, or a year, month or day within it. Event data stays in this browser.')
+el('p',intro,'Mac · Press ⌘ ⇧ G in the picker and enter ~/.codex/sessions')
+el('p',intro,'Windows · Enter %USERPROFILE%\\.codex\\sessions')
+const resume=el('button',intro,'Resume folder')
+resume.hidden=true
+let source,stored,store,generation=0,initialRange=true
+pages.style.display='none'
+const logs=new Map()
+function assemble(){
+ const aliases=new Map(),seen=new Set(),events=[]
+ agents=Object.create(null)
+ for(const s of logs.values()){
+  agents[s.id]=['Codex',s.project,s.parent||s.id,s.role||'','Local']
+  if(s.parent&&s.role)aliases.set(s.parent+'/'+s.role,s.id)
  }
- return {agents,rows:data.rows}
+ // Forked sessions can include copies of their parent's earlier calls.
+ for(const s of logs.values())for(const row of s.rows){
+  const key=row[0]+':'+row[9]
+  if(seen.has(key))continue
+  seen.add(key)
+  const dest=row[3]
+  const event=row.slice(0,9)
+  event[3]=dest&&(agents[dest]?dest:aliases.get(s.id+'/'+dest)||aliases.get(s.parent+'/'+dest)||(dest==='root'&&agents[s.parent]?s.parent:'')||'')
+  events.push(event)
+ }
+ all=events.sort((a,b)=>a[0]-b[0])
+ const active=preview
+ if(initialRange&&state.live&&all.length&&all.at(-1)[0]<Date.now()-state.window){
+  range.value='0';state.window=0
+ }
+ if(all.length)initialRange=false
+ rebuild()
+ if(active){
+  const event=rows.find(r=>r[0]===active.event[0]&&r[1]===active.event[1]&&r[4]===active.event[4])
+  if(event)preview={...active,event}
+ }
 }
-async function readDevice(d){
- const headers={}
- if(d.tag)headers['If-None-Match']=d.tag
- if(hosted)headers.Authorization='Bearer '+token
- const r=await fetch(base+d.path,{headers,cache:'no-store',signal:AbortSignal.timeout(15000)})
- if(r.status===403&&hosted){token='';sessionStorage.removeItem(location.pathname+'orbit.session');return false}
- if(r.status===204){d.disabled=true;return false}
- d.disabled=false
- if(!r.ok&&r.status!==304)throw Error()
- d.online=r.headers.get('X-Orbit-Online')==='1'
- if(r.status===304)return false
- const body=await r.json()
- if(!body.rows)return false
- d.data=fromDevice(body,d.name)
- d.tag=r.headers.get('ETag')
- return true
-}
-async function refresh(){
- if(loading)return
- loading=true
- try{
-  if(pairCode){
-   const r=await fetch(base+'/exchange',{method:'POST',headers:{'X-Orbit-Code':pairCode}})
-   pairCode=''
-   if(r.ok){token=await r.text();sessionStorage.setItem(location.pathname+'orbit.session',token)}
+function startFolder(handle){
+ generation++
+ initialRange=true
+ source?.terminate()
+ source=new Worker('./codex-worker.js')
+ stored=handle
+ if(store)store.transaction('folders','readwrite').objectStore('folders').put(handle,'last')
+ logs.clear();all=[];agents={};rows=[];cursor=0
+ motion.clear();network=null;hits=[];purposeMode=true;pages.style.display='none'
+ $('detail').hidden=true;$('stats').replaceChildren();$('tokenSum').textContent=''
+ $('range').replaceChildren();$('clock').textContent='';$('date').textContent=''
+ state.live=true;state.playing=false
+ select()
+ $('feed').replaceChildren()
+ $('graph').getContext('2d').clearRect(0,0,$('graph').width,$('graph').height)
+ $('bars').getContext('2d').clearRect(0,0,$('bars').width,$('bars').height)
+ $('health').textContent='Reading Codex…'
+ openFolder.textContent='Change folder'
+ source.onerror=()=>{$('health').textContent='Reader failed · Reopen folder'}
+ source.onmessage=({data})=>{
+  if(data.error){$('health').textContent=data.error;return}
+  const {updates,done,count,errors}=data
+  for(const [key,s] of updates)if(s)logs.set(key,s);else logs.delete(key)
+  if(updates.length){
+   assemble()
+   if(!all.length){
+    $('graph').getContext('2d').clearRect(0,0,$('graph').width,$('graph').height)
+    $('feed').replaceChildren()
+   }
   }
-  if(hosted&&!token){requireConnection('Not connected');return}
-  const changed=await Promise.all(devices.map(async d=>{
-   try{return await readDevice(d)}catch{d.online=false;return false}
-  }))
-  if(hosted&&!token){requireConnection('Reconnect to continue');return}
-  const count=devices.filter(d=>!d.disabled).length
-  deviceSelect.hidden=count===1
-  const online=devices.filter(d=>d.online&&d.data).length
-  connect.hidden=!hosted||online>0
-  if(changed.some(Boolean)){
-   const ready=devices.filter(d=>d.data)
-   agents=Object.assign({},...ready.map(d=>d.data.agents))
-   all=ready.flatMap(d=>d.data.rows).sort((a,b)=>a[0]-b[0])
-   if(state.live||!rows.length)rebuild()
-  }else if(state.live&&state.window){
+  else if(state.live&&state.window){
    start=end-state.window
    if(rows.length&&rows[0][0]<start)rebuild()
   }
-  for(const [i,d] of devices.entries()){
-   deviceSelect.options[i+1].textContent=d.name+(d.online&&d.data?'':d.data?' · Offline':' · Waiting')
+  $('health').textContent=done<count?'Indexing '+done+'/'+count:
+   !count?'No Codex logs':(errors?errors+' unreadable':'Watching')+' · '+all.length.toLocaleString()+' events'
+  if(done===count&&!all.length)$('feed').textContent='No tool calls found. Choose .codex/sessions or a dated subfolder.'
+ }
+ source.postMessage(handle)
+}
+openFolder.onclick=async()=>{
+ try{
+  const handle=await showDirectoryPicker({id:'orbit-codex',mode:'read'})
+  startFolder(handle)
+ }catch(e){if(e.name!=='AbortError')$('health').textContent='Folder access denied'}
+}
+resume.onclick=async()=>{
+ try{if(await stored.requestPermission({mode:'read'})==='granted')startFolder(stored)}
+ catch{$('health').textContent='Reopen folder'}
+}
+async function restore(){
+ $('health').textContent='Choose a folder'
+ if(!window.showDirectoryPicker){
+  openFolder.disabled=true
+  intro.textContent='Open this page in desktop Chrome or Edge over HTTPS or localhost to enable folder access.'
+  return
+ }
+ const q=indexedDB.open('orbit-folder',1)
+ q.onupgradeneeded=()=>q.result.createObjectStore('folders')
+ q.onsuccess=()=>{
+  store=q.result
+  const get=store.transaction('folders').objectStore('folders').get('last')
+  get.onsuccess=async()=>{
+   if(generation||!get.result)return
+   const h=get.result
+   try{
+    const allowed=await h.queryPermission({mode:'read'})==='granted'
+    if(generation)return
+    if(allowed)startFolder(h)
+    else{stored=h;resume.hidden=false}
+   }catch{}
   }
-  $('health').textContent=online?online+'/'+count+(count===1?' device online':' devices online'):all.length?'Offline · Last snapshot':'Waiting for collectors'
-  const led=document.createElement('i');led.className='led'
-  if(online<count)led.style.color='#f6bf72'
-  $('health').prepend(led)
- }catch{requireConnection('Check local access')}
- finally{loading=false}
+ }
 }
 function feed(){
  tokenSummary(rows,cursor,8,start,state.time)
@@ -1294,6 +1263,5 @@ function frame(t){
  requestAnimationFrame(frame)
 }
 $('legend').style.display='none'
-refresh()
-setInterval(refresh,2000)
+restore()
 requestAnimationFrame(frame)
