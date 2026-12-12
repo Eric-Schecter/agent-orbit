@@ -4,7 +4,7 @@ import {subscribePublic} from './public-feed.mjs?v=2'
 const sdkBase='https://www.gstatic.com/firebasejs/13.4.0/'
 const recentLimit=200,week=168*3600000
 const validId=v=>typeof v==='string'&&/^[0-9a-f]{24}$/.test(v)
-const families=new Set(['Codex','Claude','Gemini'])
+const families=new Set(['Codex','Claude','Gemini','OpenCode','CodeBuddy','DeepSeek Harness'])
 const integer=n=>Number.isSafeInteger(n)&&n>=0
 function validRow(r,id){
  if(!Array.isArray(r)||r.length!==10||!integer(r[0])||r[0]>8640000000000000||r[1]!==id)return false

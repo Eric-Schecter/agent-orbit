@@ -1254,7 +1254,7 @@ async function boot(){
  try{
   const [response,{mountCloud}]=await Promise.all([
    fetch('./firebase-config.json',{cache:'no-store',signal:AbortSignal.timeout(5000)}),
-   import('./cloud.mjs?v=5')
+   import('./cloud.mjs?v=6-sources')
   ])
   const config=response.ok?await response.json():null
   if(!config?.projectId||!config.apiKey||!config.appId||config.authDomain!==config.projectId+'.firebaseapp.com')

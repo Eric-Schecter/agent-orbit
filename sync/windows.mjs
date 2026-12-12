@@ -20,7 +20,7 @@ export function decodeSource(line){
  const parts=JSON.parse(json.toString('utf8'))
  if(!Array.isArray(parts)||!parts.length)throw Error('Empty source')
  const {family,id,role,parent,project}=parts[0]
- if(!['Codex','Claude','Gemini'].includes(family)||!/^Project [a-f0-9]{8}$/.test(project)||
+ if(!['Codex','Claude','Gemini','OpenCode','CodeBuddy','DeepSeek Harness'].includes(family)||!/^Project [a-f0-9]{8}$/.test(project)||
     !/^[a-f0-9]{24}$/.test(id)||![role,parent].every(s=>s===''||/^[a-f0-9]{24}$/.test(s)))
   throw Error('Invalid source')
  const rows=[]

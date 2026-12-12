@@ -21,13 +21,19 @@ The collector runs on the computer with the logs. It omits prompts, replies, raw
 
 Omit `--public` for private uploads only. Previously published copies remain readable until they expire. To revoke public access immediately, disable reads on both `orbitPublicV2` and the legacy `orbitPublicV1` in Firestore.
 
-Guest data is grouped by UTC hour and compressed with gzip. The newest 64 events or fewer share a small live document. Longer ranges reuse loaded hours in the current tab. When upgrading, publish the rules first, update the collector, then deploy the dashboard. Old guest documents expire on their original schedule.
+Guest data is grouped by UTC hour and compressed with gzip. The newest 64 events or fewer share a small live document. Longer ranges reuse loaded hours in the current tab. Deploy a dashboard that recognizes all agent families before updating collectors. Older dashboards may skip a whole page if it contains an unknown family. Old guest documents expire on their original schedule.
 
 The collector checks live sessions every five seconds, publishes guest updates about every ten seconds and scans compressed history every 15 minutes. Initial sync, network outages and Firebase quotas can delay updates.
 
+### Additional automatic sources
+
+The background collector also reads OpenCode (`~/.local/share/opencode/opencode.db` or the XDG data directory), CodeBuddy (`~/.codebuddy/projects` and `~/.codebuddy/sessions`) and DeepSeek Harness (`~/.dsh/sessions` or the configured `DSH_HOME/sessions`). These sources use the collector, outside the browser folder picker.
+
+Each tool call is an event. Calls in one response share a single usage group. A billed response without a tool call appears as one reply. A session with no calls or reported usage can show a start without token counts. The reader ignores copied Harness history and uses OpenCode message usage without adding session totals.
+
 ### Include a Windows PC over SSH
 
-Use an existing trusted SSH alias with key-based access to the Windows account that runs the agents. Install Node.js 22.14 or newer on the PC. Copy `sync/windows-source.mjs`, `sync/reader.mjs`, `sync/pack.mjs`, `docs/adapters.js`, `docs/codex-worker.js` and `docs/vendor/` under `%USERPROFILE%\AppData\Local\AgentOrbit\app\`, keeping the directory structure.
+Use an existing trusted SSH alias with key-based access to the Windows account that runs the agents. Install Node.js 22.14 or newer on the PC. Copy the entire `sync/` directory plus `docs/adapters.js`, `docs/codex-worker.js`, `docs/model-ids.mjs` and `docs/vendor/` under `%USERPROFILE%\AppData\Local\AgentOrbit\app\`, keeping the directory structure.
 
 On the enrolled Mac, run `node sync/login-agent.mjs start --public --windows YOUR_SSH_ALIAS`. The Mac starts the Windows reader over SSH and uploads both feeds. Windows keeps its masking key locally. No Firebase credential is copied. Both computers must be reachable for live Windows updates. After a disconnect, the collector reconciles history on reconnect. Run `node sync/login-agent.mjs start --public` to stop collecting new Windows activity.
 

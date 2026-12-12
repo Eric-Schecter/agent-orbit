@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
 
 // Public vocabulary only. Never copy through an arbitrary event, tool, object or usage map.
-const families = new Set(['Codex', 'Claude', 'Gemini'])
+const families = new Set(['Codex', 'Claude', 'Gemini', 'OpenCode', 'CodeBuddy', 'DeepSeek Harness'])
 const kinds = new Set(['tool','spawn','message','stop','session','dispatch','reply','failure','switch'])
 const interpreters = new Set(['python','python3','node','bash','sh','zsh'])
 const purposes = new Set([

@@ -5,6 +5,9 @@ import {lstat,mkdir,open,readFile,readdir,rename,unlink,writeFile} from 'node:fs
 import {basename,dirname,join,relative,sep} from 'node:path'
 import {Readable} from 'node:stream'
 import vm from 'node:vm'
+import {portableZstd} from './portable-zstd.mjs'
+export {portableZstd}
+import {extraSources} from './extra-sources.mjs'
 import * as zlib from 'node:zlib'
 
 const scripts=['codex-worker','adapters'].map(name=>new vm.Script(
@@ -21,23 +24,6 @@ function makeParser(family){
 const parsers={Codex:makeParser('Codex'),Claude:makeParser('Claude'),Gemini:makeParser('Gemini')}
 const hash=value=>createHash('sha256').update(value).digest('hex')
 const confirmed=new Map()
-
-// Node 22.14 does not include zstd. Load the dashboard's vendored decoder
-// only on those runtimes, draining output in small chunks for large archives.
-export async function* portableZstd(stream){
- const {default:{Decompress}}=await import('../docs/vendor/fzstd-0.1.1.js')
- const blocks=[]
- const decoder=new Decompress(block=>{if(block.length)blocks.push(block)})
- for await(const bytes of stream){
-  for(let i=0;i<bytes.length;i+=32768){
-   decoder.push(bytes.subarray(i,i+32768))
-   yield* blocks
-   blocks.length=0
-  }
- }
- decoder.push(new Uint8Array(),true)
- yield* blocks
-}
 
 function codexRecord(s,e){
  if(!e?.payload)return
@@ -199,5 +185,18 @@ export async function* readSources({home,cacheDir,archives=true,onError,onCheckp
   yield {key:entry.key,family,id,role,parent,project,rows}
   await checkpoint(entry.cache,body,state.stamp)
   onCheckpoint?.(entry.key)
+ }
+ if(archives!=='only'){
+  for await(const session of extraSources({home,index,report})){
+   const {key,stamp,...data}=session
+   const file=join(index,key)
+   if(confirmed.get(file)===stamp)continue
+   const previous=await loadState(file)
+   if(previous?.stamp!==stamp){
+    yield {key,...data}
+    await checkpoint(file,JSON.stringify({...data,stamp}),stamp)
+    onCheckpoint?.(key)
+   }else confirmed.set(file,stamp)
+  }
  }
 }
