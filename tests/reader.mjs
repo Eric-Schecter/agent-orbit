@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import {appendFile,mkdir,mkdtemp,readFile,readdir,rm,stat,symlink,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {zstdCompressSync} from 'node:zlib'
-import {readSources} from '../sync/reader.mjs'
+import * as zlib from 'node:zlib'
+import {readSources,portableZstd} from '../sync/reader.mjs'
 
 const home=await mkdtemp(join(tmpdir(),'orbit-reader-'))
 const cacheDir=join(home,'cache')
@@ -71,7 +71,13 @@ try{
  assert.equal(replacement.rows.length,1)
  assert.equal(replacement.rows[0][1],'replacement')
  const compressed=join(archive,'rollout-old.jsonl.zst')
- await writeFile(compressed,zstdCompressSync(metadata('old')+call('archive')+usage))
+ const archiveText=metadata('old')+call('archive')+usage
+ // The same synthetic fixture, precompressed for runtimes without native zstd.
+ const packed=zlib.zstdCompressSync?.(archiveText)??Buffer.from(
+  'KLUv/WAQAf0HANaQMR5gZ6oDCKOLlK9lI934oVYZjzAE3ZGB/8iXpQAQQZwpACgAKQBX64lzpcwO9L184BgjYJjCMEXAYY6fv6Ydt61+ufY25HjFuPHn+w76iU3dyxnT1MlJQ9teaKPjFxcSpjln6paC/DLPbVVBbSdVCwsF6eWK8U/zSLGtiAUfAB/SHjlHVEtHEj+P7bbJBOrLF7EOCSpiTJ22xgmlNdifb4Q55zxa8ouRr6Oyl3kY53ETjRIxbW42uPXydpITckvAncSG2i1ijxQANrm4skBpYhasoBSecHb9MwUWBaHFdyTEImlnuIgsK2u5jcnwWfieZZZ5xC8eyvESTrwcFA==','base64')
+ const chunks=await Array.fromAsync(portableZstd([packed.subarray(0,7),packed.subarray(7)]))
+ assert.equal(Buffer.concat(chunks).toString(),archiveText)
+ await writeFile(compressed,packed)
  await writeFile(join(claude,'test.jsonl'),JSON.stringify({type:'assistant',timestamp,message:{
   id:'reply',content:[{type:'tool_use',name:'Read',id:'use',input:{file_path:'test.ts'}}]
  }})+'\n')

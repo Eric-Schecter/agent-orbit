@@ -1,12 +1,13 @@
 import {homedir,tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {readFile,mkdtempDisposable} from 'node:fs/promises'
+import {readFile,mkdtemp,rm} from 'node:fs/promises'
 import {randomBytes} from 'node:crypto'
 import {setTimeout as wait} from 'node:timers/promises'
 import {device,firestore,publicStore,legacyPublicStore,uploadSession,checkConfig} from './firestore.mjs'
 import {publicSync} from './public-sync.mjs'
 import {readSources} from './reader.mjs'
 import {pack} from './pack.mjs'
+import {receiveWindows,windowsHost} from './windows.mjs'
 
 process.umask(0o077)
 const home=homedir(),action=process.argv[2]
@@ -15,15 +16,19 @@ const dir=join(home,'.agent-orbit',config.projectId)
 const code=e=>e.status?'HTTP '+e.status:e.code||e.name
 
 async function preview(){
- await using temp=await mkdtempDisposable(join(tmpdir(),'orbit-preview-'))
+ const cacheDir=await mkdtemp(join(tmpdir(),'orbit-preview-'))
  const summary={files:0,events:0,documents:0,bytes:0,errors:0},secret=randomBytes(32).toString('hex')
  const archives=process.argv.includes('--archives')
- for await(const session of readSources({home,cacheDir:temp.path,archives,onError:()=>summary.errors++})){
-  summary.files++;summary.events+=session.rows.length
-  for(const batch of pack(session,secret)){
-   summary.documents++
-   summary.bytes+=Buffer.byteLength(batch.payload)
+ try{
+  for await(const session of readSources({home,cacheDir,archives,onError:()=>summary.errors++})){
+   summary.files++;summary.events+=session.rows.length
+   for(const batch of pack(session,secret)){
+    summary.documents++
+    summary.bytes+=Buffer.byteLength(batch.payload)
+   }
   }
+ }finally{
+  await rm(cacheDir,{recursive:true,force:true})
  }
  console.log(JSON.stringify(summary))
 }
@@ -74,7 +79,9 @@ async function main(){
   return {files,writes,errors}
  }
  // Public retries must never delay the owner's live feed or archived history.
+ const host=windowsHost(process.argv)
  const jobs=[loop('live',5000,()=>collect(false)),loop('history',15*60000,()=>collect('only'))]
+ if(host)jobs.push(loop('windows',30000,()=>receiveWindows(host,options,guests?.changed,action==='once')))
  if(guests&&action==='watch')jobs.push(loop('public',10000,guests.flush))
  await Promise.all(jobs)
  if(guests&&action==='once')await loop('public',0,guests.flush)

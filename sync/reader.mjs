@@ -22,6 +22,23 @@ const parsers={Codex:makeParser('Codex'),Claude:makeParser('Claude'),Gemini:make
 const hash=value=>createHash('sha256').update(value).digest('hex')
 const confirmed=new Map()
 
+// Node 22.14 does not include zstd. Load the dashboard's vendored decoder
+// only on those runtimes, draining output in small chunks for large archives.
+export async function* portableZstd(stream){
+ const {default:{Decompress}}=await import('../docs/vendor/fzstd-0.1.1.js')
+ const blocks=[]
+ const decoder=new Decompress(block=>{if(block.length)blocks.push(block)})
+ for await(const bytes of stream){
+  for(let i=0;i<bytes.length;i+=32768){
+   decoder.push(bytes.subarray(i,i+32768))
+   yield* blocks
+   blocks.length=0
+  }
+ }
+ decoder.push(new Uint8Array(),true)
+ yield* blocks
+}
+
 function codexRecord(s,e){
  if(!e?.payload)return
  if(e.type==='session_meta'){
@@ -96,10 +113,10 @@ async function changed(entry){
   }
   if(family==='Codex'){
    let stream=file.slice(s.offset).stream()
-   if(archive){
+   if(archive&&zlib.createZstdDecompress){
     const input=Readable.from(stream,{objectMode:false})
     stream=input.compose(zlib.createZstdDecompress({chunkSize:256*1024}))
-   }
+   }else if(archive)stream=portableZstd(stream)
    await parser.readLines(file,s,codexRecord,parser.header,stream)
    s.size=now.size
    s.marker=await parser.marker(file,now.size)

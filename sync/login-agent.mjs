@@ -5,6 +5,7 @@ import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 import {checkConfig} from './firestore.mjs'
+import {windowsHost} from './windows.mjs'
 
 if(process.platform!=='darwin')throw Error('Use node sync/cli.mjs watch on non-macOS hosts')
 process.umask(0o077)
@@ -17,6 +18,7 @@ const plist=join(launchers,label+'.plist')
 const domain='gui/'+process.getuid()
 function launch(...args){return execFileSync('/bin/launchctl',args,{stdio:'pipe',encoding:'utf8'})}
 const task=process.argv[2]
+const host=windowsHost(process.argv)
 if(!['start','stop','status'].includes(task))throw Error('Use start, stop or status')
 let active
 try{active=launch('print',domain+'/'+label)}catch{}
@@ -30,8 +32,8 @@ if(task==='status'){
  }else{
   await stat(join(dir,'device.json'))
   await mkdir(launchers,{recursive:true})
-  for(const sub of ['sync','docs'])await mkdir(join(app,sub),{mode:0o700,recursive:true})
-  for(const file of ['sync/cli.mjs','sync/reader.mjs','sync/pack.mjs','sync/public-pack.mjs','sync/public-pages.mjs','sync/public-sync.mjs','sync/firestore.mjs','docs/codex-worker.js','docs/adapters.js','docs/firebase-config.json'])
+  for(const sub of ['sync','docs/vendor'])await mkdir(join(app,sub),{mode:0o700,recursive:true})
+  for(const file of ['sync/cli.mjs','sync/reader.mjs','sync/pack.mjs','sync/public-pack.mjs','sync/public-pages.mjs','sync/public-sync.mjs','sync/firestore.mjs','sync/windows.mjs','docs/codex-worker.js','docs/adapters.js','docs/firebase-config.json','docs/vendor/fzstd-0.1.1.js','docs/vendor/fzstd-LICENSE.txt'])
    await copyFile(new URL('../'+file,import.meta.url),join(app,file))
   const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   // Keep working across Homebrew upgrades, without switching Node installations.
@@ -41,6 +43,7 @@ if(task==='status'){
   }
   const args=[node,join(app,'sync/cli.mjs'),'watch']
   if(process.argv.includes('--public'))args.push('--public')
+  if(host)args.push('--windows',host)
   const xml=`<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
  <key>Label</key><string>${label}</string>
