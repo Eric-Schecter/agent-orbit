@@ -3,7 +3,7 @@ import {join} from 'node:path'
 import {readFile,mkdtempDisposable} from 'node:fs/promises'
 import {randomBytes} from 'node:crypto'
 import {setTimeout as wait} from 'node:timers/promises'
-import {device,firestore,publicStore,uploadSession,checkConfig} from './firestore.mjs'
+import {device,firestore,publicStore,legacyPublicStore,uploadSession,checkConfig} from './firestore.mjs'
 import {publicSync} from './public-sync.mjs'
 import {readSources} from './reader.mjs'
 import {pack} from './pack.mjs'
@@ -46,7 +46,7 @@ async function main(){
  const commit=firestore(config.projectId,auth.token)
  const options={dir,secret:auth.secret,commit}
  const guests=process.argv.includes('--public')?
-  publicSync({...options,commit:publicStore(config.projectId,auth.token)}):null
+  publicSync({...options,commit:publicStore(config.projectId,auth.token),retire:legacyPublicStore(config.projectId,auth.token)}):null
  async function loop(name,delay,run){
   let backoff=0
   do{

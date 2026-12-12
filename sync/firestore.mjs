@@ -73,7 +73,7 @@ function collectionWriter(projectId,token,send,collection){
  }
  return async (batches,expired=[])=>{
   if(!batches.length&&!expired.length)return
-  if(expired.length&&collection!=='orbitPublicV1')throw Error('Only public copies can expire')
+  if(expired.length&&collection==='orbitBatches')throw Error('Only public copies can expire')
   const writes=batches.map(({id,fromMs,toMs,payload})=>({update:{
    name:doc(id),
    fields:{fromMs:{integerValue:String(fromMs)},toMs:{integerValue:String(toMs)},payload:{stringValue:payload}}
@@ -84,7 +84,8 @@ function collectionWriter(projectId,token,send,collection){
 }
 
 export const firestore=(projectId,token,send=post)=>collectionWriter(projectId,token,send,'orbitBatches')
-export const publicStore=(projectId,token,send=post)=>collectionWriter(projectId,token,send,'orbitPublicV1')
+export const publicStore=(projectId,token,send=post)=>collectionWriter(projectId,token,send,'orbitPublicV2')
+export const legacyPublicStore=(projectId,token,send=post)=>collectionWriter(projectId,token,send,'orbitPublicV1')
 
 export async function uploadSession(session,{dir,secret,commit}){
  const batches=pack(session,secret)

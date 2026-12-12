@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {mkdtempDisposable} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
+import {gzipSync} from 'node:zlib'
 import {join} from 'node:path'
 import {firestore,uploadSession} from '../sync/firestore.mjs'
 import {pack} from '../sync/pack.mjs'
@@ -65,46 +66,62 @@ if(process.env.ORBIT_EMULATOR==='1'){
  },body:body&&JSON.stringify(body)})
  const denied=async request=>assert.ok([401,403].includes((await request).status))
  const now=Date.now(),cutoff=now-604800000
- const path=id=>'/orbitPublicV1/'+id.repeat(64)
- const put=(token,id,fromMs,toMs,fields={})=>call('PATCH',path(id),token,{fields:{
-  fromMs:{integerValue:String(fromMs)},toMs:{integerValue:String(toMs)},payload:{stringValue:'{}'},...fields
- }})
- const query=(since,token,collectionId='orbitPublicV1')=>call('POST',':runQuery',token,{structuredQuery:{
-  from:[{collectionId}],orderBy:[{field:{fieldPath:'fromMs'},direction:'DESCENDING'}],
-  where:{fieldFilter:{field:{fieldPath:'fromMs'},op:'GREATER_THAN_OR_EQUAL',value:{integerValue:String(since)}}}
- }})
- const stranger=jwt('NEW_DEVICE','anonymous')
- for(const who of [undefined,other,owner,stranger,jwt('FRIENDLY_DEVICE','google.com')]){
-  await denied(put(who,'a',now-1000,now))
+ const comparison=(op,ms)=>({fieldFilter:{field:{fieldPath:'fromMs'},op,value:{integerValue:String(ms)}}})
+ const query=(collectionId,since,token,until)=>{
+  const lower=comparison('GREATER_THAN_OR_EQUAL',since)
+  const where=until==null?lower:{compositeFilter:{op:'AND',filters:[lower,comparison('LESS_THAN',until)]}}
+  return call('POST',':runQuery',token,{structuredQuery:{from:[{collectionId}],where}})
  }
- await denied(put(writer,'a',now-3600001,now))
- await denied(put(writer,'a',now,now+600000))
- await denied(put(writer,'a',cutoff-120000,cutoff-119000))
- await denied(put(writer,'a',now,now,{original:{stringValue:'private'}}))
- await denied(put(writer,'g',now,now))
- assert.equal((await put(writer,'a',now-1000,now)).status,200)
- assert.equal((await put(writer,'a',now-1000,now+10)).status,200)
- // The 60-second grace applies to upload latency only. A mixed-age batch is
- // immediately unavailable to guests even if they request it by document ID.
- assert.equal((await put(writer,'b',cutoff-5000,cutoff+60000)).status,200)
- assert.equal((await put(writer,'c',cutoff-5000,cutoff-2000)).status,200)
- for(const who of [undefined,other,owner]){
-  assert.equal((await call('GET',path('a'),who)).status,200)
-  await denied(call('GET',path('b'),who))
-  await denied(call('GET',path('c'),who))
-  await denied(call('GET','/orbitPublicV1',who))
-  await denied(query(cutoff-1,who))
-  const response=await query(cutoff+30000,who)
-  assert.equal(response.status,200)
-  const result=await response.json()
-  assert.deepEqual(result.filter(r=>r.document).map(r=>r.document.name.split('/').at(-1)),['a'.repeat(64)])
- }
- await denied(query(cutoff+30000,undefined,'orbitBatches'))
+ await denied(query('orbitBatches',cutoff+30000))
+ await denied(query('orbitBatches',cutoff+30000,undefined,now))
  await denied(call('GET','/orbitBatches/'+batch[0].id))
- for(const who of [undefined,stranger,owner])await denied(call('DELETE',path('c'),who))
- await denied(call('DELETE',path('a'),writer))
- await denied(call('DELETE',path('b'),writer))
  await denied(call('DELETE','/orbitBatches/'+batch[0].id,writer))
- assert.equal((await call('DELETE',path('c'),writer)).status,200)
- console.log('Verified private owner, enrolled writer, constrained guest queries, expiration and cleanup')
+
+ const stranger=jwt('NEW_DEVICE','anonymous')
+ const gz=data=>'gz:'+gzipSync(JSON.stringify(data)).toString('base64')
+ for(const collection of ['orbitPublicV1','orbitPublicV2']){
+  const compact=collection==='orbitPublicV2'
+  const payload=compact?gz([JSON.parse(batch[0].payload)]):batch[0].payload
+  const path=id=>'/'+collection+'/'+id.repeat(64)
+  const put=(token,id,fromMs,toMs,fields={})=>call('PATCH',path(id),token,{fields:{
+   fromMs:{integerValue:String(fromMs)},toMs:{integerValue:String(toMs)},payload:{stringValue:payload},...fields
+  }})
+  for(const who of [undefined,other,owner,stranger,jwt('FRIENDLY_DEVICE','google.com')]){
+   await denied(put(who,'a',now-1000,now))
+  }
+  await denied(put(writer,'a',now-3600001,now))
+  await denied(put(writer,'a',now,now+600000))
+  await denied(put(writer,'a',cutoff-120000,cutoff-119000))
+  await denied(put(writer,'a',now,now,{original:{stringValue:'private'}}))
+  await denied(put(writer,'a',now,now,{payload:{stringValue:'gz:'+'a'.repeat(204798)}}))
+  await denied(put(writer,'g',now,now))
+  if(compact){
+   for(const stringValue of ['{}','gz:',batch[0].payload])await denied(put(writer,'a',now,now,{payload:{stringValue}}))
+  }
+  assert.equal((await put(writer,'a',now-1000,now)).status,200)
+  if(compact)assert.equal((await put(writer,'a',now-1000,now,{payload:{stringValue:gz([])}})).status,200)
+  assert.equal((await put(writer,'a',now-1000,now+10)).status,200)
+  // The 60-second grace applies to upload latency only. A mixed-age batch is
+  // immediately unavailable to guests even if they request it by document ID.
+  assert.equal((await put(writer,'b',cutoff-5000,cutoff+60000)).status,200)
+  assert.equal((await put(writer,'c',cutoff-5000,cutoff-2000)).status,200)
+  for(const who of [undefined,other,owner]){
+   assert.equal((await call('GET',path('a'),who)).status,200)
+   await denied(call('GET',path('b'),who))
+   await denied(call('GET',path('c'),who))
+   await denied(call('GET','/'+collection,who))
+   for(const upper of [undefined,now]){
+    await denied(query(collection,cutoff-1,who,upper))
+    const response=await query(collection,cutoff+30000,who,upper)
+    assert.equal(response.status,200)
+    const result=await response.json()
+    assert.deepEqual(result.filter(r=>r.document).map(r=>r.document.name.split('/').at(-1)),['a'.repeat(64)])
+   }
+  }
+  for(const who of [undefined,stranger,owner])await denied(call('DELETE',path('c'),who))
+  await denied(call('DELETE',path('a'),writer))
+  await denied(call('DELETE',path('b'),writer))
+  assert.equal((await call('DELETE',path('c'),writer)).status,200)
+ }
+ console.log('Verified private owner, enrolled writer, V1 and V2 guest queries, expiration and cleanup')
 }

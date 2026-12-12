@@ -1,4 +1,4 @@
-import {subscribePublic} from './public-feed.mjs?v=1'
+import {subscribePublic} from './public-feed.mjs?v=2'
 
 // The viewer is read-only. Only the local collector writes to Firestore.
 const sdkBase='https://www.gstatic.com/firebasejs/13.4.0/'
@@ -124,8 +124,14 @@ export async function mountCloud(config,{range,onLogs,size},init=connect){
   retry.hidden=false
   status('Cloud unavailable','Could not load events. Check your connection or try again later.')
  }
- function watch(){
-  stop()
+ function watch(event){
+  // Guest range changes retain one listener. An explicit retry, sign-out or
+  // account change always discards the previous subscription and its cache.
+  const move=event?.type==='change'&&!privateFeed&&unsubscribe?.setWindow
+  if(move){
+   clearTimeout(waiting)
+   history.hidden=retry.hidden=true
+  }else stop()
   const id=version,guest=!privateFeed
   const {api,db,guestFeed}=client
   const listen=guest?guestFeed:subscribe
@@ -136,8 +142,10 @@ export async function mountCloud(config,{range,onLogs,size},init=connect){
    status('Connecting…','Still waiting for Firebase. Check your connection or retry.')
   },12000)
   try{
+   if(move)return move(ms)
    const cancel=listen(api,db,ms,({updates,first,offline,limited,invalid})=>{
     if(id!==version)return
+    const ms=Number(range.value)*3600000
     clearTimeout(waiting)
     retry.hidden=true
     if(first)access(!guest)

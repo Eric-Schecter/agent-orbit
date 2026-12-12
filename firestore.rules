@@ -21,13 +21,28 @@ service cloud.firestore {
         && request.auth.token.email == 'OWNER@example.invalid';
       allow create, update: if valid(batch);
     }
+    function recent() {
+      return resource.data.fromMs >= request.time.toMillis() - 604800000;
+    }
+    function validPublic(batch) {
+      let d = request.resource.data;
+      return valid(batch) && d.toMs - d.fromMs <= 3600000
+        && d.fromMs >= request.time.toMillis() - 604860000
+        && d.toMs <= request.time.toMillis() + 300000;
+    }
+    function cleanup() {
+      return writer() && resource.data.toMs < request.time.toMillis() - 604800000;
+    }
     match /orbitPublicV1/{batch} {
-      allow read: if resource.data.fromMs >= request.time.toMillis() - 604800000;
-      allow create, update: if valid(batch)
-        && request.resource.data.toMs - request.resource.data.fromMs <= 3600000
-        && request.resource.data.fromMs >= request.time.toMillis() - 604860000
-        && request.resource.data.toMs <= request.time.toMillis() + 300000;
-      allow delete: if writer() && resource.data.toMs < request.time.toMillis() - 604800000;
+      allow read: if recent();
+      allow create, update: if validPublic(batch);
+      allow delete: if cleanup();
+    }
+    match /orbitPublicV2/{batch} {
+      allow read: if recent();
+      allow create, update: if validPublic(batch) && request.resource.data.payload.size() > 3
+        && request.resource.data.payload[0:3] == 'gz:';
+      allow delete: if cleanup();
     }
   }
 }

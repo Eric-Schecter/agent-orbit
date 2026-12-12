@@ -17,7 +17,9 @@ The collector runs on the computer with the logs. It omits prompts, replies, raw
 3. Save the viewer's Google email in `~/.agent-orbit/<projectId>/viewer.txt`. Run `node sync/cli.mjs rules` and publish the generated rules from that private directory in Firestore. Keep device credentials and generated rules out of Git.
 4. Use `node sync/cli.mjs watch --public` for both feeds or `node sync/cli.mjs once --public` for one pass. On macOS, `node sync/login-agent.mjs start --public` installs or updates a background copy that starts at login. Use `status` or `stop` to check or disable it.
 
-Omit `--public` for private uploads only. Previously published copies remain readable until they expire. To revoke public access immediately, disable reads on `orbitPublicV1` in Firestore.
+Omit `--public` for private uploads only. Previously published copies remain readable until they expire. To revoke public access immediately, disable reads on both `orbitPublicV2` and the legacy `orbitPublicV1` in Firestore.
+
+Guest data is grouped by UTC hour and compressed with gzip. The newest 64 events or fewer share a small live document. Longer ranges reuse loaded hours in the current tab. When upgrading, publish the rules first, update the collector, then deploy the dashboard. Old guest documents expire on their original schedule.
 
 The collector checks live sessions every five seconds, publishes guest updates about every ten seconds and scans compressed history every 15 minutes. Initial sync, network outages and Firebase quotas can delay updates.
 

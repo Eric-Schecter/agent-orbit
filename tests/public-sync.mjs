@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {mkdir,mkdtempDisposable,readFile,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {gunzipSync} from 'node:zlib'
 import {publicSync} from '../sync/public-sync.mjs'
 import {firestore,publicStore} from '../sync/firestore.mjs'
 import {publicWindowMs} from '../sync/public-pack.mjs'
@@ -19,13 +20,15 @@ const commit=publicStore('demo-orbit',async()=>'test',async(url,body)=>{
  if(fail)throw Error('offline')
  for(const op of body.writes){
   const name=op.delete||op.update.name
-  assert.match(name,/\/orbitPublicV1\/[0-9a-f]{64}$/)
+  assert.match(name,/\/orbitPublicV2\/[0-9a-f]{64}$/)
   if(op.delete)cloud.delete(name)
   else{
    writes++
-   const payload=op.update.fields.payload.stringValue
+   const encoded=op.update.fields.payload.stringValue
+   assert.equal(encoded.slice(0,3),'gz:')
+   const payload=gunzipSync(Buffer.from(encoded.slice(3),'base64')).toString()
    assert.doesNotMatch(payload,/private|read_file/)
-   cloud.set(name,JSON.parse(payload).rows.map(r=>r[0]))
+   cloud.set(name,JSON.parse(payload).flatMap(s=>s.rows.map(r=>r[0])))
   }
  }
 })
@@ -52,6 +55,37 @@ fail=false
 assert.equal((await sync.flush(now+302010)).writes,1)
 assert.equal(writes,5)
 assert.deepEqual(contents(),[now,now+1000,now+2000])
-assert.doesNotMatch(await readFile(join(dir,'public-sent-v1.json'),'utf8'),/private|read_file|rows/)
+assert.doesNotMatch(await readFile(join(dir,'public-sent-v2.json'),'utf8'),/private|read_file|rows/)
 await assert.rejects(firestore('demo',async()=>'never')([],[key]),/public copies/)
 await assert.rejects(commit([],['../orbitBatches']),/Invalid document/)
+
+// Two sessions share an hour and a rolling tail. Moving rows across the tail
+// boundary, restarting, and correcting a source must leave no duplicate events.
+const base=now+602000
+const times=Array.from({length:66},(_,i)=>base+i)
+const other='b'.repeat(64)
+await snapshot(key,times.slice(0,40))
+await snapshot(other,times.slice(40,64))
+sync.changed(key);sync.changed(other)
+assert.equal((await sync.flush(base+100)).writes,1)
+assert.deepEqual(contents(),times.slice(0,64))
+await snapshot(other,times.slice(40,65))
+sync.changed(other)
+assert.equal((await sync.flush(base+200)).writes,2)
+assert.deepEqual(contents(),times.slice(0,65))
+await snapshot(other,times.slice(40))
+sync.changed(other)
+assert.equal((await sync.flush(base+300)).writes,1)
+assert.deepEqual(contents(),times)
+assert.equal((await local().flush(base+300)).writes,0)
+await snapshot(other,[])
+sync.changed(other)
+assert.equal((await sync.flush(base+400)).writes,2)
+assert.deepEqual(contents(),times.slice(0,40))
+assert.equal((await local().flush(base+400)).writes,0)
+const old='c'.repeat(64),calls=[]
+await writeFile(join(dir,'public-sent-v1.json'),JSON.stringify({[old]:{toMs:weekAgo}}))
+const upgraded=publicSync({dir,secret,commit,retire:async(batches,ids)=>calls.push([batches,ids])})
+assert.equal((await upgraded.flush(base+500)).removed,1)
+assert.deepEqual(calls,[[[],[old]]])
+assert.equal((await upgraded.flush(base+600)).removed,0)

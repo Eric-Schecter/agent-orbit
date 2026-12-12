@@ -31,7 +31,7 @@ if(task==='status'){
   await stat(join(dir,'device.json'))
   await mkdir(launchers,{recursive:true})
   for(const sub of ['sync','docs'])await mkdir(join(app,sub),{mode:0o700,recursive:true})
-  for(const file of ['sync/cli.mjs','sync/reader.mjs','sync/pack.mjs','sync/public-pack.mjs','sync/public-sync.mjs','sync/firestore.mjs','docs/codex-worker.js','docs/adapters.js','docs/firebase-config.json'])
+  for(const file of ['sync/cli.mjs','sync/reader.mjs','sync/pack.mjs','sync/public-pack.mjs','sync/public-pages.mjs','sync/public-sync.mjs','sync/firestore.mjs','docs/codex-worker.js','docs/adapters.js','docs/firebase-config.json'])
    await copyFile(new URL('../'+file,import.meta.url),join(app,file))
   const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   // Keep working across Homebrew upgrades, without switching Node installations.

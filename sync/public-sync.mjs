@@ -3,75 +3,133 @@ import {readFile,readdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {savePrivate} from './firestore.mjs'
 import {packPublic,publicWindowMs} from './public-pack.mjs'
+import {emptyPayload,hourMs,hourPages} from './public-pages.mjs'
 
 const validKey=k=>/^[0-9a-f]{64}$/.test(k)
 const digest=batch=>createHash('sha256').update(batch.payload).digest('hex')
+async function manifest(file){
+ try{return JSON.parse(await readFile(file,'utf8'))}
+ catch(e){if(e.code!=='ENOENT')throw e;return {}}
+}
 
-// Read only locally acknowledged snapshots. A new installation can backfill the
-// rolling week even when the private collector has no new log entries to send.
-export function publicSync({dir,secret,commit}){
- const cache=join(dir,'sources-v1'),manifest=join(dir,'public-sent-v1.json')
- const dirty=new Set(),revisit=new Map()
- let sent
+// Rebuild the in-memory hour index once after startup. The disk manifest
+// contains only confirmed document digests and timestamps, never payloads.
+export function publicSync({dir,secret,commit,retire}){
+ const cache=join(dir,'sources-v1'),file=join(dir,'public-sent-v2.json')
+ const oldFile=join(dir,'public-sent-v1.json')
+ const dirty=new Set(),revisit=new Map(),sources=new Map(),hours=new Map()
+ let sent,previous
  function changed(key){
   if(!validKey(key))throw Error('Invalid source key')
   dirty.add(key)
  }
+ async function refresh(key,now,touched){
+  const session=JSON.parse(await readFile(join(cache,key),'utf8'))
+  let next=Infinity,recent=false
+  for(const [time] of session.rows){
+   if(time<now-publicWindowMs)continue
+   if(time>now)next=Math.min(next,time)
+   else{
+    recent=true
+    next=Math.min(next,time+publicWindowMs+1)
+   }
+  }
+  if(next===Infinity)revisit.delete(key)
+  else revisit.set(key,next)
+  const before=sources.get(key)||new Map(),after=new Map()
+  if(recent){
+   for(const b of packPublic(session,secret,now)){
+    const hour=Math.floor(b.fromMs/hourMs)
+    if(!after.has(hour))after.set(hour,[])
+    after.get(hour).push(b)
+   }
+  }
+  for(const hour of new Set([...before.keys(),...after.keys()])){
+   const old=before.get(hour),batches=after.get(hour)
+   if(old&&batches&&old.length===batches.length&&old.every((b,i)=>b.payload===batches[i].payload))continue
+   touched.add(hour)
+   if(!hours.has(hour))hours.set(hour,new Map())
+   const entries=hours.get(hour)
+   if(batches)entries.set(key,batches)
+   else entries.delete(key)
+   if(!entries.size)hours.delete(hour)
+  }
+  if(after.size)sources.set(key,after)
+  else sources.delete(key)
+ }
+ function updatesFor(hour,now){
+  const unique=new Map()
+  for(const batches of hours.get(hour)?.values()||[]){
+   for(const b of batches){
+    // A session can move from a live file to a compressed archive.
+    const old=unique.get(b.id)
+    if(!old||b.toMs>old.toMs||(b.toMs===old.toMs&&b.payload.length>old.payload.length))unique.set(b.id,b)
+   }
+  }
+  const pages=hourPages(hour,unique.values(),secret)
+  const present=new Set(pages.map(b=>b.id))
+  const updates=pages.filter(b=>sent[b.id]?.hash!==digest(b))
+  // A corrected source or changed page boundary may leave a surplus page.
+  // Clear that public copy in the same commit. Never delete unexpired data.
+  for(const [id,b] of Object.entries(sent)){
+   if(Math.floor(b.fromMs/hourMs)!==hour||present.has(id)||b.empty||b.fromMs<now-publicWindowMs)continue
+   updates.push({id,fromMs:b.fromMs,toMs:b.toMs,payload:emptyPayload})
+  }
+  return updates
+ }
+ async function cleanup(index,path,remove,now){
+  const expired=Object.keys(index).filter(id=>index[id].toMs<now-publicWindowMs-300000)
+  for(let i=0;i<expired.length;i+=100){
+   const ids=expired.slice(i,i+100)
+   await remove([],ids)
+   for(const id of ids)delete index[id]
+   await savePrivate(path,index)
+  }
+  return expired.length
+ }
  async function flush(now=Date.now()){
+  const touched=new Set()
   if(!sent){
    const keys=await readdir(cache).catch(e=>{if(e.code==='ENOENT')return [];throw e})
    for(const key of keys)if(validKey(key))changed(key)
-   try{sent=JSON.parse(await readFile(manifest,'utf8'))}
-   catch(e){if(e.code!=='ENOENT')throw e;sent={}}
+   sent=await manifest(file)
+   for(const b of Object.values(sent))if(b.fromMs>=now-publicWindowMs)touched.add(Math.floor(b.fromMs/hourMs))
   }
   for(const [key,at] of revisit)if(at<=now)changed(key)
   const work=[...dirty]
   dirty.clear()
-  const pending=new Map()
-  let writes=0,removed=0
+  let writes=0
   try{
-   for(const key of work){
-    const session=JSON.parse(await readFile(join(cache,key),'utf8'))
-    let next=Infinity,recent=false
-    for(const [time] of session.rows){
-     if(time<now-publicWindowMs)continue
-     if(time>now)next=Math.min(next,time)
-     else{
-      recent=true
-      // Recut a partially expired batch even when its source file is idle.
-      next=Math.min(next,time+publicWindowMs+1)
-     }
-    }
-    if(next===Infinity)revisit.delete(key)
-    else revisit.set(key,next)
-    if(!recent)continue
-    for(const batch of packPublic(session,secret,now)){
-     if(sent[batch.id]?.hash!==digest(batch))pending.set(batch.id,batch)
+   for(const key of work)await refresh(key,now,touched)
+   // Keep each affected hour atomic, batching only as needed for the REST size limit.
+   const changes=[...touched].sort((a,b)=>b-a).map(hour=>updatesFor(hour,now))
+   let pending=[]
+   async function send(){
+    if(!pending.length)return
+    await commit(pending)
+    for(const b of pending)sent[b.id]={hash:digest(b),fromMs:b.fromMs,toMs:b.toMs,empty:b.payload===emptyPayload}
+    writes+=pending.length
+    await savePrivate(file,sent)
+    pending=[]
+   }
+   for(const updates of changes){
+    if(pending.length+updates.length>25)await send()
+    for(const b of updates){
+     if(pending.length===25)await send()
+     pending.push(b)
     }
    }
-   const updates=[...pending.values()].sort((a,b)=>b.toMs-a.toMs)
-   for(let i=0;i<updates.length;i+=25){
-    const group=updates.slice(i,i+25)
-    await commit(group)
-    for(const b of group)sent[b.id]={hash:digest(b),toMs:b.toMs}
-    writes+=group.length
-    await savePrivate(manifest,sent)
-   }
+   await send()
   }catch(error){
-   // Repack on retry; the cutoff may have advanced since a failed commit.
-   for(const key of work)changed(key)
+   // Reload acknowledged state and recut expired rows after an interrupted commit.
    sent=undefined
+   hours.clear();sources.clear();revisit.clear()
    throw error
   }
-  // Security rules stop reads on expiry even if the device is asleep. Reclaim
-  // only our own expired public copies, with clock skew margin for cleanup.
-  const expired=Object.keys(sent).filter(id=>sent[id].toMs<now-publicWindowMs-300000)
-  for(let i=0;i<expired.length;i+=100){
-   const ids=expired.slice(i,i+100)
-   await commit([],ids)
-   for(const id of ids)delete sent[id]
-   removed+=ids.length
-   await savePrivate(manifest,sent)
+  let removed=await cleanup(sent,file,commit,now)
+  if(retire){
+   previous??=await manifest(oldFile)
+   removed+=await cleanup(previous,oldFile,retire,now)
   }
   return {writes,removed}
  }
