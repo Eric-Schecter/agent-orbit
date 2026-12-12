@@ -2,7 +2,9 @@
 
 Follow local agent activity and replay tool calls in desktop Chrome or Edge. No account, Python service, SSH or cloud storage required.
 
-Under **Local sources**, choose **+ Add** to copy the default path and open the folder picker. Press Shift–Command–G on macOS or Ctrl+L on Windows, paste the path and confirm read access. If automatic copying is blocked, copy the selected path manually and choose **Open folder**.
+Under **Local sources**, drop a log folder onto its agent to skip the picker. If you drop or select `.codex`, `.claude` or `.gemini`, Orbit opens only the corresponding log subfolder shown below.
+
+Alternatively, choose **+ Add**. On first use it copies the default path. Press Shift–Command–G on macOS or Ctrl+L on Windows, paste the path and confirm read access. For a saved source, Orbit asks the browser to start in the last selected log folder without changing your clipboard.
 
 | Source | Folder | Logs |
 | --- | --- | --- |

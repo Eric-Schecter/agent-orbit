@@ -11,10 +11,10 @@ function browser(clipboard,open=()=>handle){
  vm.runInNewContext(source,context)
  context.showDirectoryPicker=async options=>{
   calls.push(['open',options.id,options.mode])
-  return open()
+  return open(options)
  }
  context.showManualPath=(family,path)=>calls.push(['manual',family,path])
- return {pick:context.pickLocalFolder,calls}
+ return {pick:context.pickLocalFolder,logDirectory:context.logDirectory,calls}
 }
 
 // The picker must wait for the clipboard write to finish, even if it is slow.
@@ -42,3 +42,32 @@ const cancel=new DOMException('Cancelled','AbortError')
 const dismissed=browser({writeText:async()=>{}},()=>{throw cancel})
 await assert.rejects(dismissed.pick('Gemini','~/.gemini/tmp'),e=>e===cancel)
 assert.deepEqual(dismissed.calls,[['open','orbit-gemini','read']])
+
+// A known folder is the picker starting point. Leave the user's clipboard alone.
+const saved=browser({writeText:async()=>saved.calls.push(['copy'])},options=>{
+ assert.equal(options.startIn,handle)
+ return handle
+})
+assert.equal(await saved.pick('Codex',path,handle),handle)
+assert.deepEqual(saved.calls,[['open','orbit-codex','read']])
+
+// An agent root may hold credentials and other unrelated files. Only resolve
+// its known log directory, and never fall back to the root on failure.
+for(const [family,root,child] of [
+ ['Codex','.codex','sessions'],
+ ['Claude','.claude','projects'],
+ ['Gemini','.gemini','tmp']
+]){
+ const direct={kind:'directory',name:child}
+ const lookups=[]
+ const parent={kind:'directory',name:root,async getDirectoryHandle(name,options){
+  lookups.push(name)
+  assert.ok(!options?.create)
+  return direct
+ }}
+ assert.equal(await saved.logDirectory(family,parent),direct)
+ assert.deepEqual(lookups,[child])
+ assert.equal(await saved.logDirectory(family,direct),direct)
+ parent.getDirectoryHandle=async()=>{throw new DOMException('Missing','NotFoundError')}
+ await assert.rejects(saved.logDirectory(family,parent))
+}

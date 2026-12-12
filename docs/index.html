@@ -97,6 +97,8 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
  width:100%;border:0;border-radius:0;border-top:1px solid #91baf122;background:none;padding:18px 6px;text-align:left}
 .sourceChoice:last-child{border-bottom:1px solid #91baf122}
 .sourceChoice:hover{background:#86c3ff0a}
+.sourceChoice.drop{background:#86c3ff1a;outline:1px solid #8ad9ff}
+.sourceChoice>*{pointer-events:none}
 .sourceChoice .dot{width:9px;height:9px;box-shadow:0 0 16px currentColor}
 .sourceChoice code{font:12px ui-monospace,monospace;color:#a3b4cb;overflow-wrap:anywhere}
 .sourceChoice span{color:#8ad9ff;font-size:13px}
@@ -129,7 +131,7 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
  <section id="sourcePanel">
   <button id="closeSources" aria-label="Close sources">×</button>
   <h2 id="sourceTitle">Local sources</h2>
-  <p>Choose a log folder to follow your agents and replay their work. Your data stays in this browser.</p>
+  <p>Drop a folder on its agent or choose + Add. Your logs stay on this device.</p>
   <div id="savedFolders"></div>
   <div id="sourceChoices"></div>
   <p id="pickerHint"></p>
@@ -263,7 +265,7 @@ function clearLegacyRoute(){
 clearLegacyRoute()
 window.addEventListener('hashchange',clearLegacyRoute)
 </script>
-<script src="./sources.js?v=local3"></script>
+<script src="./sources.js?v=local4"></script>
 <script src="./network.js?v=local2"></script>
 </body>
 </html>

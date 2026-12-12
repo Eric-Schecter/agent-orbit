@@ -1,6 +1,17 @@
 'use strict'
-function openLocalFolder(family){
- return showDirectoryPicker({id:'orbit-'+family.toLowerCase(),mode:'read'})
+const logPaths={Codex:'.codex/sessions',Claude:'.claude/projects',Gemini:'.gemini/tmp'}
+async function logDirectory(family,selected){
+ const [parent,child]=logPaths[family].split('/')
+ const name=selected.name.toLowerCase()
+ if(name===parent)return selected.getDirectoryHandle(child)
+ if(Object.values(logPaths).some(path=>path.startsWith(name+'/')))
+  throw new DOMException('Different agent directory','TypeMismatchError')
+ return selected
+}
+function openLocalFolder(family,startIn){
+ const options={id:'orbit-'+family.toLowerCase(),mode:'read'}
+ if(startIn)options.startIn=startIn
+ return showDirectoryPicker(options)
 }
 function showManualPath(family,path){
  const input=$('folderPath')
@@ -10,7 +21,8 @@ function showManualPath(family,path){
  input.focus()
  input.select()
 }
-async function pickLocalFolder(family,path){
+async function pickLocalFolder(family,path,startIn){
+ if(startIn)return openLocalFolder(family,startIn)
  // Finish copying while the page still has focus, before opening the native dialog.
  try{await navigator.clipboard.writeText(path)}
  catch{
@@ -23,26 +35,31 @@ async function pickLocalFolder(family,path){
 // Each read-only grant is independent. A revoked grant must not stop other agents.
 async function mountSources(onLogs){
  const folders=new Map(),panel=$('sourcePanel'),modal=$('sourceDialog')
- const types=[
-  ['Codex','Codex','.codex/sessions'],
-  ['Claude','Claude Code','.claude/projects'],
-  ['Gemini','Gemini CLI','.gemini/tmp']
- ]
+ const types={Codex:'Codex',Claude:'Claude Code',Gemini:'Gemini CLI'}
+ function recent(family){
+  let last
+  for(const f of folders.values())if(f.family===family&&(!last||f.pickedAt>last.pickedAt))last=f
+  return last?.handle
+ }
  const win=/Win/.test(navigator.platform)
  let db
  const note=text=>{$('notice').textContent=text}
  function request(q){return new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)})}
  function save(f){
   if(!db)return
-  const {handle,family,archives}=f
+  const {handle,family,archives,pickedAt}=f
   try{
    const t=db.transaction('folders','readwrite')
    t.onabort=()=>note('Folder access could not be saved. Reopen the folder next time.')
-   t.objectStore('folders').put({handle,family,archives},f.id)
+   t.objectStore('folders').put({handle,family,archives,pickedAt},f.id)
   }catch{note('This browser cannot remember folders. Access is limited to this tab.')}
  }
  function summary(){
   const list=[...folders.values()]
+  for(const button of $('sourceChoices').children){
+   const handle=recent(button.dataset.family)
+   button.title=handle?'Start in '+handle.name:'Copy '+button.querySelector('code').textContent+' and open the folder picker'
+  }
   const running=list.filter(f=>f.worker)
   const waiting=list.some(f=>!f.worker)
   $('manage').textContent=waiting?'Review sources':list.length?'Sources · '+list.length:'Sources'
@@ -128,6 +145,7 @@ async function mountSources(onLogs){
   }catch{pause(f,'Unable to open · Remove and add again')}
  }
  function register(f){
+  f.pickedAt??=0
   folders.set(f.id,f)
   const item=f.item=el('div',$('savedFolders'),'','savedFolder')
   const info=el('div',item,'')
@@ -155,16 +173,22 @@ async function mountSources(onLogs){
    }
   }
  }
- async function add(family,path){
+ async function add(family,path,dropped){
   note('')
   $('manualPath').hidden=true
+  const prior=recent(family)
   try{
-   const handle=path?await pickLocalFolder(family,path):await openLocalFolder(family)
-   if(!handle)return
+   const selected=dropped?await dropped:path?await pickLocalFolder(family,path,prior):await openLocalFolder(family)
+   if(!selected||selected.kind!=='directory'){
+    if(dropped)note('Drop a log folder rather than an individual file.')
+    return
+   }
+   // Narrow a selected agent directory before passing it to the reader or IndexedDB.
+   const handle=await logDirectory(family,selected)
    for(const f of folders.values()){
     if(f.family!==family)continue
     if(await f.handle.isSameEntry(handle)){
-     f.handle=handle;save(f)
+     f.handle=handle;f.pickedAt=Date.now();save(f);summary()
      if(!f.worker)start(f)
      else note('This folder is already connected.')
      return
@@ -174,12 +198,13 @@ async function mountSources(onLogs){
      return
     }
    }
-   const f={handle,family,id:crypto.randomUUID(),archives:false}
+   const f={handle,family,id:crypto.randomUUID(),archives:false,pickedAt:Date.now()}
    register(f);save(f);start(f)
   }catch(e){
    if(e.name==='AbortError')return
    // A browser permission prompt can outlive the original click.
-   if(path&&e.name==='SecurityError')showManualPath(family,path)
+   if(e.name==='NotFoundError'||e.name==='TypeMismatchError')note('Select the '+logPaths[family]+' folder for '+types[family]+'.')
+   else if(path&&e.name==='SecurityError')showManualPath(family,path)
    else note('Could not open that folder. Allow read access and try again.')
   }
  }
@@ -189,12 +214,14 @@ async function mountSources(onLogs){
  $('closeSources').onclick=()=>modal.close()
  modal.addEventListener('click',e=>{if(e.target===modal)modal.close()})
  const mac=/Mac/.test(navigator.platform)
- $('pickerHint').textContent='Add copies the path and opens the folder picker. '+(mac?
+ $('pickerHint').textContent='First time? Add copies the path. '+(mac?
   'Press ⇧ ⌘ G, paste with ⌘ V, then press Return.':
   'Press Ctrl+L, paste with Ctrl+V, then press Enter.')
  $('manualHint').textContent='Copy the selected path with '+(mac?'⌘ C':'Ctrl+C')+', then choose Open folder.'
- for(const [family,title,path] of types){
+ for(const [family,title] of Object.entries(types)){
+  const path=logPaths[family]
   const button=el('button',$('sourceChoices'),'','sourceChoice')
+  button.dataset.family=family
   const dot=el('i',button,'','dot')
   dot.style.color=palette[family]
   el('strong',button,title)
@@ -203,9 +230,22 @@ async function mountSources(onLogs){
   el('span',button,'+ Add')
   button.setAttribute('aria-label','Add '+title+' folder')
   button.setAttribute('aria-describedby','pickerHint')
-  button.title='Copy '+location+' and open the folder picker'
   button.disabled=true
   button.onclick=()=>add(family,location)
+  button.ondragover=e=>{
+   if(!e.dataTransfer.types.includes('Files'))return
+   e.preventDefault()
+   e.dataTransfer.dropEffect='copy'
+   button.classList.add('drop')
+  }
+  button.ondragleave=()=>button.classList.remove('drop')
+  button.ondrop=e=>{
+   e.preventDefault()
+   button.classList.remove('drop')
+   const items=Array.from(e.dataTransfer.items).filter(item=>item.kind==='file')
+   if(items.length!==1||!items[0].getAsFileSystemHandle)return note('Drop one folder or use + Add.')
+   return add(family,null,items[0].getAsFileSystemHandle())
+  }
  }
  if(!window.showDirectoryPicker){
   note('Use desktop Chrome or Edge on HTTPS or localhost to open a folder.')
