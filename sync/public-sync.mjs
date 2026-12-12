@@ -18,7 +18,7 @@ export function publicSync({dir,secret,commit,retire}){
  const cache=join(dir,'sources-v1'),file=join(dir,'public-sent-v2.json')
  const oldFile=join(dir,'public-sent-v1.json')
  const dirty=new Set(),revisit=new Map(),sources=new Map(),hours=new Map()
- let sent,previous
+ let sent,previous,edgeMs
  function changed(key){
   if(!validKey(key))throw Error('Invalid source key')
   dirty.add(key)
@@ -66,7 +66,7 @@ export function publicSync({dir,secret,commit,retire}){
     if(!old||b.toMs>old.toMs||(b.toMs===old.toMs&&b.payload.length>old.payload.length))unique.set(b.id,b)
    }
   }
-  const pages=hourPages(hour,unique.values(),secret)
+  const pages=hourPages(hour,unique.values(),secret,edgeMs)
   const present=new Set(pages.map(b=>b.id))
   const updates=pages.filter(b=>sent[b.id]?.hash!==digest(b))
   // A corrected source or changed page boundary may leave a surplus page.
@@ -101,6 +101,16 @@ export function publicSync({dir,secret,commit,retire}){
   let writes=0
   try{
    for(const key of work)await refresh(key,now,touched)
+   // The guest query allows 15s for clock difference. With a 10s collector
+   // interval, keep at least 30s separate and move the split twice per minute.
+   const cutoff=now-publicWindowMs
+   const nextEdge=Math.ceil(cutoff/30000)*30000+30000
+   if(edgeMs!==nextEdge){
+    edgeMs=nextEdge
+    for(let h=Math.floor(cutoff/hourMs);h<=Math.floor(edgeMs/hourMs);h++){
+     if(hours.has(h))touched.add(h)
+    }
+   }
    // Keep each affected hour atomic, batching only as needed for the REST size limit.
    const changes=[...touched].sort((a,b)=>b-a).map(hour=>updatesFor(hour,now))
    let pending=[]

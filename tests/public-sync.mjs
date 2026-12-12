@@ -89,3 +89,16 @@ const upgraded=publicSync({dir,secret,commit,retire:async(batches,ids)=>calls.pu
 assert.equal((await upgraded.flush(base+500)).removed,1)
 assert.deepEqual(calls,[[[],[old]]])
 assert.equal((await upgraded.flush(base+600)).removed,0)
+
+// Advancing the clock alone must split the oldest page before it becomes
+// unreadable. The full batch stays intact for the private history.
+const oldest=base+598000-publicWindowMs
+await snapshot(key,[oldest+48000,oldest+90000,oldest+240000])
+upgraded.changed(key)
+await upgraded.flush(oldest+publicWindowMs)
+const visibleAt=t=>[...cloud.values()].filter(a=>a[0]>=t+15000).flat().sort((a,b)=>a-b)
+assert.deepEqual(visibleAt(oldest),[oldest+48000,oldest+90000,oldest+240000])
+await upgraded.flush(oldest+publicWindowMs+40000)
+assert.deepEqual(visibleAt(oldest+40000),[oldest+90000,oldest+240000])
+assert.deepEqual(contents(),[oldest+48000,oldest+90000,oldest+240000])
+assert.equal((await upgraded.flush(oldest+publicWindowMs+41000)).writes,0)

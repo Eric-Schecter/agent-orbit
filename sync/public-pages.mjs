@@ -10,7 +10,7 @@ export const emptyPayload=encode('[]')
 // All sessions in the same UTC hour share a small rolling tail. Every 64
 // events, the previous tail joins the archive. A new call only changes one
 // small document, even in a very busy hour. Late edits can still amend it.
-export function hourPages(hour,fragments,secret){
+export function hourPages(hour,fragments,secret,edgeMs=0){
  const events=[]
  for(const b of fragments){
   const session=JSON.parse(b.payload)
@@ -52,6 +52,12 @@ export function hourPages(hour,fragments,secret){
   }
   const id=createHmac('sha256',secret).update('orbit/public/pages/v2/'+hour+'/'+slot).digest('hex')
   pages.push({id,fromMs:part[0].row[0],toMs:part.at(-1).row[0],payload})
+ }
+ // A guest query leaves a small clock/transport margin at the seven-day
+ // boundary. Isolate those rows so it can't skip the rest of the hour.
+ if(events[0].row[0]<edgeMs&&events.at(-1).row[0]>=edgeMs){
+  const split=events.findIndex(e=>e.row[0]>=edgeMs)
+  write(events.splice(0,split),'edge')
  }
  const boundary=Math.floor((events.length-1)/tailRows)*tailRows
  for(let i=0;i<boundary;i+=1024)write(events.slice(i,Math.min(boundary,i+1024)),'archive'+i)
