@@ -79,7 +79,9 @@ function snapshot(fd,stat,name){
  return {name,size,lastModified:stat.mtimeMs,slice,text:async()=>(await bytes(0,size)).toString('utf8')}
 }
 
-const stamp=st=>[st.dev,st.ino,st.size,st.mtimeMs,st.ctimeMs].join(':')
+// On Windows, Node can report different dev values for lstat(path) and
+// fstat(handle) of the same file. Cache keys already include the source path.
+const stamp=st=>[process.platform==='win32'?0:st.dev,st.ino,st.size,st.mtimeMs,st.ctimeMs].join(':')
 async function loadState(file){
  try{
   const s=JSON.parse(await readFile(file,'utf8'))

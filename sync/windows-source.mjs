@@ -2,7 +2,7 @@
 // parser cache and masking key. Only allowlisted event fields cross SSH.
 import {homedir} from 'node:os'
 import {join} from 'node:path'
-import {randomBytes} from 'node:crypto'
+import {createHash,randomBytes} from 'node:crypto'
 import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises'
 import {gzipSync} from 'node:zlib'
 import {setTimeout as wait} from 'node:timers/promises'
@@ -29,13 +29,18 @@ async function emit(line){
 async function main(){
  const secret=await identity()
  const seen=new Set()
+ const sent=new Map()
  let first=true,nextHistory=0,heartbeat=0
  async function send(session){
   const batches=pack(session,secret)
   if(!batches.length)return
   // Never include local filenames, source cache keys or parser state.
   const parts=batches.map(b=>JSON.parse(b.payload))
-  await emit('orbit1 '+gzipSync(JSON.stringify(parts)).toString('base64'))
+  const payload=JSON.stringify(parts)
+  const digest=createHash('sha256').update(payload).digest('hex')
+  if(sent.get(parts[0].id)===digest)return
+  await emit('orbit1 '+gzipSync(payload).toString('base64'))
+  sent.set(parts[0].id,digest)
  }
  do{
   let errors=0
