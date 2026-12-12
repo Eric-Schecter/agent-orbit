@@ -1,4 +1,25 @@
 'use strict'
+function openLocalFolder(family){
+ return showDirectoryPicker({id:'orbit-'+family.toLowerCase(),mode:'read'})
+}
+function showManualPath(family,path){
+ const input=$('folderPath')
+ $('manualPath').hidden=false
+ $('openManual').dataset.family=family
+ input.value=path
+ input.focus()
+ input.select()
+}
+async function pickLocalFolder(family,path){
+ // Finish copying while the page still has focus, before opening the native dialog.
+ try{await navigator.clipboard.writeText(path)}
+ catch{
+  showManualPath(family,path)
+  return null
+ }
+ return openLocalFolder(family)
+}
+
 // Each read-only grant is independent. A revoked grant must not stop other agents.
 async function mountSources(onLogs){
  const folders=new Map(),panel=$('sourcePanel'),modal=$('sourceDialog')
@@ -134,10 +155,12 @@ async function mountSources(onLogs){
    }
   }
  }
- async function add(family){
+ async function add(family,path){
   note('')
+  $('manualPath').hidden=true
   try{
-   const handle=await showDirectoryPicker({id:'orbit-'+family.toLowerCase(),mode:'read'})
+   const handle=path?await pickLocalFolder(family,path):await openLocalFolder(family)
+   if(!handle)return
    for(const f of folders.values()){
     if(f.family!==family)continue
     if(await f.handle.isSameEntry(handle)){
@@ -153,23 +176,36 @@ async function mountSources(onLogs){
    }
    const f={handle,family,id:crypto.randomUUID(),archives:false}
    register(f);save(f);start(f)
-  }catch(e){if(e.name!=='AbortError')note('Could not open that folder. Allow read access and try again.')}
+  }catch(e){
+   if(e.name==='AbortError')return
+   // A browser permission prompt can outlive the original click.
+   if(path&&e.name==='SecurityError')showManualPath(family,path)
+   else note('Could not open that folder. Allow read access and try again.')
+  }
  }
+ $('openManual').onclick=()=>add($('openManual').dataset.family)
+ $('folderPath').onclick=e=>e.target.select()
  $('manage').onclick=()=>modal.showModal()
  $('closeSources').onclick=()=>modal.close()
  modal.addEventListener('click',e=>{if(e.target===modal)modal.close()})
- $('pickerHint').textContent=win?'Paste the folder path in the address bar.':/Mac/.test(navigator.platform)?
-  'Press ⇧ ⌘ G in the folder picker to enter a path.':'Press Ctrl+L in the folder picker to enter a path.'
+ const mac=/Mac/.test(navigator.platform)
+ $('pickerHint').textContent='Add copies the path and opens the folder picker. '+(mac?
+  'Press ⇧ ⌘ G, paste with ⌘ V, then press Return.':
+  'Press Ctrl+L, paste with Ctrl+V, then press Enter.')
+ $('manualHint').textContent='Copy the selected path with '+(mac?'⌘ C':'Ctrl+C')+', then choose Open folder.'
  for(const [family,title,path] of types){
   const button=el('button',$('sourceChoices'),'','sourceChoice')
   const dot=el('i',button,'','dot')
   dot.style.color=palette[family]
   el('strong',button,title)
-  el('code',button,win?'%USERPROFILE%\\'+path.replaceAll('/','\\'):'~/'+path)
+  const location=win?'%USERPROFILE%\\'+path.replaceAll('/','\\'):'~/'+path
+  el('code',button,location)
   el('span',button,'+ Add')
   button.setAttribute('aria-label','Add '+title+' folder')
+  button.setAttribute('aria-describedby','pickerHint')
+  button.title='Copy '+location+' and open the folder picker'
   button.disabled=true
-  button.onclick=()=>add(family)
+  button.onclick=()=>add(family,location)
  }
  if(!window.showDirectoryPicker){
   note('Use desktop Chrome or Edge on HTTPS or localhost to open a folder.')

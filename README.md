@@ -2,7 +2,7 @@
 
 Follow local agent activity and replay tool calls in desktop Chrome or Edge. No account, Python service, SSH or cloud storage required.
 
-Open **Local sources** and grant read access to one or more folders. On macOS press Shift–Command–G in the picker. On Windows replace `~` with `%USERPROFILE%`.
+Under **Local sources**, choose **+ Add** to copy the default path and open the folder picker. Press Shift–Command–G on macOS or Ctrl+L on Windows, paste the path and confirm read access. If automatic copying is blocked, copy the selected path manually and choose **Open folder**.
 
 | Source | Folder | Logs |
 | --- | --- | --- |
