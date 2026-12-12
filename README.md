@@ -2,20 +2,24 @@
 
 Watch agent activity, inspect token use and replay past sessions. Serve `docs/` over HTTPS or localhost.
 
-## Private feed
+## Live and replay
 
-Sign in with the authorized Google account. **Live** starts with the last six hours. Recent views load up to 200 batches. Choose **All time** and **Replay** for full history. **Cloud → Sign out** clears the view.
+Visitors can watch the last six hours without signing in. Choose **Last 7 days → Replay** for the rolling week. The public feed shows timestamps, agent families, purposes, pseudonymous collaboration links and objects, and token statistics. Anyone can copy public data while it is available.
 
-The collector runs on the computer with the logs. It uploads timestamps, tool categories, supported tool names, token counts and pseudonymous session, project and object identifiers. It omits prompts, replies, commands, paths and original filenames. Deleting a local file leaves previously synced history in Firestore.
+Choose **Guest · Sign in → Sign in with Google** to access the owner's feed. Only the authorized account can select **All time**. **Cloud → Sign out** clears the private view. Other Google accounts remain guests.
+
+The collector runs on the computer with the logs. It omits prompts, replies, raw commands, paths and filenames. The owner's feed includes pseudonymous project IDs, tool names and file types. The public feed uses separate aliases and omits those details. Firestore enforces the seven-day limit on reads, even while the collector is offline. Removing a local file does not erase private history.
 
 ### Set up your own feed
 
 1. Create a Firebase project with Firestore in production mode. Enable Google and Anonymous sign-in, authorize the dashboard domain and replace `docs/firebase-config.json` with your public web app configuration.
 2. With Node.js 24.4 or newer, run `node sync/cli.mjs preview --archives` to check counts locally. Run `node sync/cli.mjs enroll` to register this device.
 3. Save the viewer's Google email in `~/.agent-orbit/<projectId>/viewer.txt`. Run `node sync/cli.mjs rules` and publish the generated rules from that private directory in Firestore. Keep device credentials and generated rules out of Git.
-4. Run `node sync/cli.mjs watch` for continuous sync or `node sync/cli.mjs once` for one pass. On macOS, `node sync/login-agent.mjs start` installs or updates a background copy that starts at login. Use `status` or `stop` to check or disable it.
+4. Use `node sync/cli.mjs watch --public` for both feeds or `node sync/cli.mjs once --public` for one pass. On macOS, `node sync/login-agent.mjs start --public` installs or updates a background copy that starts at login. Use `status` or `stop` to check or disable it.
 
-Live scans run about every five seconds and compressed history scans every 15 minutes. Initial sync, network outages and Firebase quotas can delay updates.
+Omit `--public` for private uploads only. Previously published copies remain readable until they expire. To revoke public access immediately, disable reads on `orbitPublicV1` in Firestore.
+
+The collector checks live sessions every five seconds, publishes guest updates about every ten seconds and scans compressed history every 15 minutes. Initial sync, network outages and Firebase quotas can delay updates.
 
 ## Local folders
 

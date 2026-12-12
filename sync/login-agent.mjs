@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process'
 import {copyFile,mkdir,readFile,realpath,stat,writeFile} from 'node:fs/promises'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
+import {setTimeout as wait} from 'node:timers/promises'
 import {checkConfig} from './firestore.mjs'
 
 if(process.platform!=='darwin')throw Error('Use node sync/cli.mjs watch on non-macOS hosts')
@@ -30,7 +31,7 @@ if(task==='status'){
   await stat(join(dir,'device.json'))
   await mkdir(launchers,{recursive:true})
   for(const sub of ['sync','docs'])await mkdir(join(app,sub),{mode:0o700,recursive:true})
-  for(const file of ['sync/cli.mjs','sync/reader.mjs','sync/pack.mjs','sync/firestore.mjs','docs/codex-worker.js','docs/adapters.js','docs/firebase-config.json'])
+  for(const file of ['sync/cli.mjs','sync/reader.mjs','sync/pack.mjs','sync/public-pack.mjs','sync/public-sync.mjs','sync/firestore.mjs','docs/codex-worker.js','docs/adapters.js','docs/firebase-config.json'])
    await copyFile(new URL('../'+file,import.meta.url),join(app,file))
   const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   // Keep working across Homebrew upgrades, without switching Node installations.
@@ -39,6 +40,7 @@ if(task==='status'){
    if(await realpath(link).catch(()=>null)===node){node=link;break}
   }
   const args=[node,join(app,'sync/cli.mjs'),'watch']
+  if(process.argv.includes('--public'))args.push('--public')
   const xml=`<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
  <key>Label</key><string>${label}</string>
@@ -52,7 +54,14 @@ if(task==='status'){
   await writeFile(plist,xml,{mode:0o600})
   execFileSync('/usr/bin/plutil',['-lint',plist])
   launch('enable',domain+'/'+label)
-  launch('bootstrap',domain,plist)
+  // launchd can return from bootout before releasing the previous job label.
+  for(let attempt=0;;attempt++){
+   try{launch('bootstrap',domain,plist);break}
+   catch(error){
+    if(!active||error.status!==5||attempt===5)throw error
+    await wait(250*(attempt+1))
+   }
+  }
   console.log('Collector registered for this macOS user.')
  }
 }

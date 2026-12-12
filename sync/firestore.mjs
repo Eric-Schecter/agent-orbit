@@ -64,18 +64,27 @@ export async function device(config,dir,enroll=false){
  return {uid:state.uid,secret:state.secret,token}
 }
 
-export function firestore(projectId,token,send=post){
+function collectionWriter(projectId,token,send,collection){
  const database='projects/'+projectId+'/databases/(default)/documents'
  const url='https://firestore.googleapis.com/v1/'+database+':commit'
- return async batches=>{
-  if(!batches.length)return
+ const doc=id=>{
+  if(!/^[a-f0-9]{64}$/.test(id))throw Error('Invalid document ID')
+  return database+'/'+collection+'/'+id
+ }
+ return async (batches,expired=[])=>{
+  if(!batches.length&&!expired.length)return
+  if(expired.length&&collection!=='orbitPublicV1')throw Error('Only public copies can expire')
   const writes=batches.map(({id,fromMs,toMs,payload})=>({update:{
-   name:database+'/orbitBatches/'+id,
+   name:doc(id),
    fields:{fromMs:{integerValue:String(fromMs)},toMs:{integerValue:String(toMs)},payload:{stringValue:payload}}
   }}))
+  for(const id of expired)writes.push({delete:doc(id)})
   await send(url,{writes},{Authorization:'Bearer '+await token()})
  }
 }
+
+export const firestore=(projectId,token,send=post)=>collectionWriter(projectId,token,send,'orbitBatches')
+export const publicStore=(projectId,token,send=post)=>collectionWriter(projectId,token,send,'orbitPublicV1')
 
 export async function uploadSession(session,{dir,secret,commit}){
  const batches=pack(session,secret)

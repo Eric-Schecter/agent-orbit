@@ -151,7 +151,7 @@ async function walk(dir,family,archives,out,report,depth=0){
  * Perform one pass. A consumer acknowledges each full event snapshot by advancing
  * the iterator. A stopped consumer gets the unacknowledged file on the next pass.
  */
-export async function* readSources({home,cacheDir,archives=true,onError}){
+export async function* readSources({home,cacheDir,archives=true,onError,onCheckpoint}){
  const report=(error,key)=>{
   const code=error.code||'READ_FAILED'
   const safe=Object.assign(new Error('Session scan failed ('+code+')'),{code})
@@ -179,5 +179,6 @@ export async function* readSources({home,cacheDir,archives=true,onError}){
   const {family,id,role,parent,project,rows}=state
   yield {key:entry.key,family,id,role,parent,project,rows}
   await checkpoint(entry.cache,body,state.stamp)
+  onCheckpoint?.(entry.key)
  }
 }

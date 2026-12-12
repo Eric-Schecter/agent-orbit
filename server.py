@@ -260,7 +260,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path=='/firebase-config.json':
             body=(ROOT/'docs'/'firebase-config.json').read_bytes()
             mime='application/json'
-        elif url.path in ('/network.js','/cloud.mjs','/codex-worker.js','/sources.js','/adapters.js','/zstd.js','/vendor/fzstd-0.1.1.js'):
+        elif url.path in ('/network.js','/cloud.mjs','/public-feed.mjs','/codex-worker.js','/sources.js','/adapters.js','/zstd.js','/vendor/fzstd-0.1.1.js'):
             body=(ROOT/'docs'/url.path[1:]).read_bytes()
             mime='application/javascript'
         elif url.path in ('/network','/windows'):

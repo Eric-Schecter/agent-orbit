@@ -29,6 +29,7 @@ aside{display:flex;flex-direction:column;min-height:0}.feedhead{padding:17px 16p
 #networkTitle button{font-size:13px}
 
 #networkTitle .crumb{color:#637994}
+.guest #networkTitle :is(#project,.crumb),.guest #filter option[value="scripts"]{display:none}
 #graph{touch-action:none}
 #mapTools{display:flex;gap:5px;pointer-events:auto}
 #mapTools button{padding:4px 9px;font-size:13px}
@@ -122,6 +123,8 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 .welcome #closeCloud{display:none}
 #cloudActions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 #cloudPanel p{max-width:92%}
+#cloudPanel #cloudNotice{color:#f2c683}
+#cloudNotice:empty{display:none}
 #cloudSignIn{background:#83d6ff;color:#0a1c2a;border-color:transparent;font-weight:550}
 #cloudLocal,#cloudMode{font-size:13px;color:var(--blue);text-underline-offset:3px}
 #cloudMode:not([hidden]){display:inline-block;margin-top:16px}
@@ -136,8 +139,9 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 <div id="landing">
  <section id="cloudPanel" hidden>
   <button id="closeCloud" aria-label="Close cloud settings">×</button>
-  <h2 id="cloudTitle">Private activity</h2>
-  <p id="cloudStatus" role="status">Connecting to Firebase…</p>
+  <h2 id="cloudTitle">Public activity</h2>
+  <p id="cloudStatus" role="status">Loading activity…</p>
+  <p id="cloudNotice" role="status"></p>
   <div id="cloudActions">
    <button id="cloudSignIn" hidden>Sign in with Google</button>
    <button id="cloudHistory" hidden>Load all history</button>
@@ -158,7 +162,7 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
    <div class="row"><input id="folderPath" readonly spellcheck="false"><button id="openManual">Open folder</button></div>
   </div>
   <p id="notice" role="status"></p>
-  <a id="cloudMode" href="?" hidden>Open private activity</a>
+  <a id="cloudMode" href="?" hidden>Open cloud activity</a>
  </section>
 </div>
 <dialog id="sourceDialog" aria-labelledby="sourceTitle"></dialog>
@@ -285,6 +289,6 @@ clearLegacyRoute()
 window.addEventListener('hashchange',clearLegacyRoute)
 </script>
 <script src="./sources.js?v=local4"></script>
-<script src="./network.js?v=cloud3"></script>
+<script src="./network.js?v=cloud4"></script>
 </body>
 </html>

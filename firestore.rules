@@ -1,20 +1,33 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function writer() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'anonymous'
+        && request.auth.uid == 'DEVICE_UID';
+    }
+    function valid(batch) {
+      let d = request.resource.data;
+      return writer() && batch.matches('[0-9a-f]{64}')
+        && d.keys().hasOnly(['fromMs', 'toMs', 'payload'])
+        && d.fromMs is int && d.fromMs >= 0
+        && d.toMs is int && d.toMs >= d.fromMs
+        && d.payload is string && d.payload.size() <= 204800;
+    }
     match /orbitBatches/{batch} {
-      // Substitute both placeholders privately before deployment. All other paths are closed.
       allow read: if request.auth != null
         && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true
         && request.auth.token.email == 'OWNER@example.invalid';
-      allow create, update: if request.auth != null
-        && request.auth.token.firebase.sign_in_provider == 'anonymous'
-        && request.auth.uid == 'DEVICE_UID'
-        && batch.matches('[0-9a-f]{64}')
-        && request.resource.data.keys().hasOnly(['fromMs', 'toMs', 'payload'])
-        && request.resource.data.fromMs is int && request.resource.data.fromMs >= 0
-        && request.resource.data.toMs is int && request.resource.data.toMs >= request.resource.data.fromMs
-        && request.resource.data.payload is string && request.resource.data.payload.size() <= 204800;
+      allow create, update: if valid(batch);
+    }
+    match /orbitPublicV1/{batch} {
+      allow read: if resource.data.fromMs >= request.time.toMillis() - 604800000;
+      allow create, update: if valid(batch)
+        && request.resource.data.toMs - request.resource.data.fromMs <= 3600000
+        && request.resource.data.fromMs >= request.time.toMillis() - 604860000
+        && request.resource.data.toMs <= request.time.toMillis() + 300000;
+      allow delete: if writer() && resource.data.toMs < request.time.toMillis() - 604800000;
     }
   }
 }

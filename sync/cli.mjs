@@ -3,7 +3,8 @@ import {join} from 'node:path'
 import {readFile,mkdtempDisposable} from 'node:fs/promises'
 import {randomBytes} from 'node:crypto'
 import {setTimeout as wait} from 'node:timers/promises'
-import {device,firestore,uploadSession,checkConfig} from './firestore.mjs'
+import {device,firestore,publicStore,uploadSession,checkConfig} from './firestore.mjs'
+import {publicSync} from './public-sync.mjs'
 import {readSources} from './reader.mjs'
 import {pack} from './pack.mjs'
 
@@ -44,28 +45,38 @@ async function main(){
  }
  const commit=firestore(config.projectId,auth.token)
  const options={dir,secret:auth.secret,commit}
- async function loop(archives,delay){
+ const guests=process.argv.includes('--public')?
+  publicSync({...options,commit:publicStore(config.projectId,auth.token)}):null
+ async function loop(name,delay,run){
   let backoff=0
   do{
    const started=Date.now()
-   let files=0,writes=0,errors=0
    try{
-    for await(const session of readSources({home,cacheDir:dir,archives,onError:()=>errors++})){
-     writes+=await uploadSession(session,options)
-     files++
-    }
-    if(writes||errors||action==='once')console.log(new Date().toISOString(),archives?'history':'live',{files,writes,errors})
+    const result=await run()
+    if(result.writes||result.errors||result.removed||action==='once')console.log(new Date().toISOString(),name,result)
     backoff=0
    }catch(e){
     if(action==='once')throw e
     backoff=e.status===429?900000:Math.min(Math.max(5000,backoff*2),300000)
-    console.error(new Date().toISOString(),'Sync paused',code(e),'retry in',backoff/1000,'s')
+    console.error(new Date().toISOString(),name,'sync paused',code(e),'retry in',backoff/1000,'s')
    }
    if(action==='once')break
    await wait(backoff||Math.max(500,delay-(Date.now()-started)))
   }while(true)
  }
- // Keep historical decompression off the critical path of ongoing sessions.
- await Promise.all([loop(false,5000),loop('only',15*60000)])
+ async function collect(archives){
+  let files=0,writes=0,errors=0
+  const source={home,cacheDir:dir,archives,onError:()=>errors++,onCheckpoint:guests?.changed}
+  for await(const session of readSources(source)){
+   writes+=await uploadSession(session,options)
+   files++
+  }
+  return {files,writes,errors}
+ }
+ // Public retries must never delay the owner's live feed or archived history.
+ const jobs=[loop('live',5000,()=>collect(false)),loop('history',15*60000,()=>collect('only'))]
+ if(guests&&action==='watch')jobs.push(loop('public',10000,guests.flush))
+ await Promise.all(jobs)
+ if(guests&&action==='once')await loop('public',0,guests.flush)
 }
 main().catch(e=>{console.error('Orbit',code(e));process.exitCode=1})

@@ -1,6 +1,8 @@
+import {subscribePublic} from './public-feed.mjs?v=1'
+
 // The viewer is read-only. Only the local collector writes to Firestore.
 const sdkBase='https://www.gstatic.com/firebasejs/13.4.0/'
-const recentLimit=200
+const recentLimit=200,week=168*3600000
 const validId=v=>typeof v==='string'&&/^[0-9a-f]{24}$/.test(v)
 const families=new Set(['Codex','Claude','Gemini'])
 const integer=n=>Number.isSafeInteger(n)&&n>=0
@@ -27,7 +29,9 @@ export function decodeBatch(doc){
 // Subscribe only to the selected range. All-time access requires an explicit user action.
 export function subscribe(api,db,windowMs,update,failed){
  const filters=[api.orderBy('toMs','desc')]
- if(windowMs)filters.push(api.where('toMs','>=',Date.now()-windowMs),api.limit(recentLimit))
+ const capped=windowMs>0&&windowMs<week
+ if(windowMs)filters.push(api.where('toMs','>=',Date.now()-windowMs))
+ if(capped)filters.push(api.limit(recentLimit))
  const query=api.query(api.collection(db,'orbitBatches'),...filters)
  let active=true,first=true
  const invalid=new Set()
@@ -42,22 +46,31 @@ export function subscribe(api,db,windowMs,update,failed){
    else invalid.delete(doc.id)
    return [doc.id,session]
   })
-  update({updates,first,offline:snapshot.metadata.fromCache,limited:Boolean(windowMs&&snapshot.size===recentLimit),invalid:invalid.size})
+  update({updates,first,offline:snapshot.metadata.fromCache,limited:capped&&snapshot.size===recentLimit,invalid:invalid.size})
   first=false
  },error=>{if(active)failed(error.code)})
  return ()=>{active=false;stop()}
 }
 
-export async function mountCloud(config,{range,onLogs,size}){
+async function connect(config){
+ const [appApi,authApi,api]=await Promise.all(['app','auth','firestore'].map(name=>import(sdkBase+'firebase-'+name+'.js')))
+ const app=appApi.initializeApp(config)
+ const auth=authApi.initializeAuth(app,{
+  persistence:authApi.browserSessionPersistence,
+  popupRedirectResolver:authApi.browserPopupRedirectResolver
+ })
+ return {authApi,auth,api,db:api.getFirestore(app),guestFeed:subscribePublic}
+}
+
+export async function mountCloud(config,{range,onLogs,size},init=connect){
  const byId=id=>document.getElementById(id)
  const panel=byId('cloudPanel'),dialog=byId('sourceDialog'),manage=byId('manage')
  const signIn=byId('cloudSignIn'),signOut=byId('cloudSignOut'),history=byId('cloudHistory'),retry=byId('cloudRetry')
- const folder={id:'cloud'}
- let unsubscribe,user,db,api,waiting
+ const notice=byId('cloudNotice'),allTime=range.querySelector('option[value="0"]')
+ let unsubscribe,waiting,client,account,privateFeed=false,version=0
  byId('sourcePanel').hidden=true
  panel.hidden=false
  dialog.setAttribute('aria-labelledby','cloudTitle')
- manage.textContent='Cloud'
  manage.onclick=()=>dialog.showModal()
  byId('closeCloud').onclick=()=>dialog.close()
  dialog.onclick=e=>{if(e.target===dialog)dialog.close()}
@@ -70,100 +83,128 @@ export async function mountCloud(config,{range,onLogs,size}){
   const host=empty?byId('landing'):dialog
   if(panel.parentElement!==host)host.append(panel)
  }
- function clear(){
+ // A Google account alone does not grant access. Wait for a server-confirmed private query.
+ function access(owner){
+  document.body.classList.toggle('guest',!owner)
+  byId('cloudTitle').textContent=owner?'Private activity':'Public activity'
+  manage.textContent=owner?'Cloud':account?'Guest · Account':'Guest · Sign in'
+  signIn.hidden=!client||Boolean(account)
+  signOut.hidden=!account
+  if(owner){
+   if(!allTime.parentElement)range.append(allTime)
+  }else{
+   if(range.value==='0'){
+    range.value='6'
+    range.onchange() // Reset the graph window without opening another listener.
+   }
+   allTime.remove()
+  }
+  history.textContent=owner?'Load all history':'Show last 7 days'
+ }
+ function stop(){
+  ++version
   clearTimeout(waiting)
   unsubscribe?.()
   unsubscribe=undefined
-  if(size())onLogs(folder,[],true)
   history.hidden=retry.hidden=true
+ }
+ function clear(){
+  stop()
+  if(size())onLogs({id:'cloud'},[],true)
+  access(false)
  }
  function failed(code){
   clear()
+  if(privateFeed&&code==='permission-denied'){
+   privateFeed=false
+   notice.textContent='This account has guest access. Sign out to switch accounts.'
+   watch()
+   return
+  }
   retry.hidden=false
-  const denied=code==='permission-denied'
-  status(denied?'Access denied':'Cloud unavailable',denied?
-   'This Google account cannot read the private feed. Sign out to switch accounts.':
-   'Could not load events. Check your connection or try again later.')
+  status('Cloud unavailable','Could not load events. Check your connection or try again later.')
  }
  function watch(){
-  if(!user)return
-  unsubscribe?.()
-  clearTimeout(waiting)
-  history.hidden=retry.hidden=true
+  stop()
+  const id=version,guest=!privateFeed
+  const {api,db,guestFeed}=client
+  const listen=guest?guestFeed:subscribe
   const ms=Number(range.value)*3600000
-  status('Loading…',ms?'Connecting to the private feed…':'Loading full history…')
+  status('Loading…',guest?'Loading public activity…':ms?'Checking private access…':'Loading full history…')
   waiting=setTimeout(()=>{
    retry.hidden=false
    status('Connecting…','Still waiting for Firebase. Check your connection or retry.')
   },12000)
   try{
-   unsubscribe=subscribe(api,db,ms,({updates,first,offline,limited,invalid})=>{
+   const cancel=listen(api,db,ms,({updates,first,offline,limited,invalid})=>{
+    if(id!==version)return
     clearTimeout(waiting)
     retry.hidden=true
-    if(first||updates.length)onLogs(folder,updates,first)
-    history.hidden=!ms||Boolean(size()&&!limited)
+    if(first)access(!guest)
+    if(first||updates.length)onLogs({id:'cloud',guest},updates,first)
+    history.hidden=guest?ms>=week:!ms||Boolean(size()&&!limited)
     const detail=invalid?invalid+' unreadable batches.':limited?'Showing the latest '+recentLimit+' batches. Choose All time for full history.':
-      size()?size().toLocaleString()+' events loaded across full batches. The graph counts events in the selected range up to the playhead.':
-      ms?'No events in this range. Waiting for activity…':'No events yet. Waiting for the collector…'
+      !size()?ms?'No events in this range. Waiting for activity…':'No events yet. Waiting for the collector…':
+      guest?'Guests can replay the last 7 days of anonymized activity. The owner can sign in for full history.':
+      size().toLocaleString()+' events loaded across full batches. The graph counts events in the selected range up to the playhead.'
     status(offline?'Offline':invalid?'Check data':limited?'Recent batches':'Connected',
       (offline?'Offline. Showing the last update. ':'')+detail)
-   },failed)
-  }catch{failed()}
+   },code=>{if(id===version)failed(code)},decodeBatch)
+   if(id===version)unsubscribe=cancel
+   else cancel()
+  }catch{if(id===version)failed()}
  }
  history.onclick=()=>{
-  range.value='0'
+  range.value=privateFeed?'0':'168'
   range.dispatchEvent(new Event('change'))
   if(dialog.open)dialog.close()
  }
  retry.onclick=watch
- range.addEventListener('change',watch)
- // A restored page must check the current tab's session before showing events again.
+ // A restored page must verify access again before showing a previous session.
  window.addEventListener('pagehide',event=>{
   if(event.persisted){
    clear()
-   status('Private feed','Checking access…')
+   status('Connecting…','Checking access…')
   }
  })
  window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()})
- status('Private feed','Connecting to Firebase…')
+ access(false)
+ status('Connecting…','Loading activity…')
  try{
-  const [appApi,authApi,storeApi]=await Promise.all(['app','auth','firestore'].map(name=>import(sdkBase+'firebase-'+name+'.js')))
-  const app=appApi.initializeApp(config)
-  const auth=authApi.initializeAuth(app,{
-   persistence:authApi.browserSessionPersistence,
-   popupRedirectResolver:authApi.browserPopupRedirectResolver
-  })
-  api=storeApi
-  db=api.getFirestore(app)
+  client=await init(config)
+  const {authApi,auth}=client
+  range.addEventListener('change',watch)
   signIn.onclick=async()=>{
    signIn.disabled=true
+   notice.textContent=''
    try{await authApi.signInWithPopup(auth,new authApi.GoogleAuthProvider())}
    catch(e){
     const issue=/^auth\/[a-z-]+$/.test(e.code)?e.code.slice(5):'unknown'
     const message={
      'popup-blocked':'Allow pop-ups to sign in with Google.',
      'unauthorized-domain':'This site is not authorized for sign-in.',
-     'popup-closed-by-user':'Sign in to view your private activity.',
+     'popup-closed-by-user':'Sign-in cancelled.',
      'web-storage-unsupported':'Allow browser storage for this site to sign in.',
      'network-request-failed':'Google sign-in could not connect. Check your network and try again.',
      'operation-not-allowed':'Google sign-in is disabled for this project.'
     }[issue]
-    status('Private feed',message||'Sign-in failed ('+issue+'). Try again or use local folders.')
+    notice.textContent=message||'Sign-in failed ('+issue+'). Try again or use local folders.'
    }finally{signIn.disabled=false}
   }
   signOut.onclick=async()=>{
    clear()
+   signOut.disabled=true
    status('Signing out…','Signing out…')
    try{await authApi.signOut(auth)}
    catch{status('Sign-out failed','Try signing out again or close this tab.')}
+   finally{signOut.disabled=false}
   }
   authApi.onAuthStateChanged(auth,current=>{
+   account=current
+   privateFeed=Boolean(current)
+   notice.textContent=''
    clear()
-   user=current
-   signIn.hidden=Boolean(user)
-   signOut.hidden=!user
-   if(user)watch()
-   else status('Private feed','Sign in to view your synced activity and replay previous sessions.')
+   watch()
   })
  }catch{
   retry.hidden=false

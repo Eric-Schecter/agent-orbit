@@ -510,14 +510,14 @@ function dropdowns(){
   projects.get(p).add(id)
   if(!state.project||state.project===p)ids.add(id)
  }
- if(document.activeElement!==$('project')){
+ if(!all.length||document.activeElement!==$('project')){
   $('project').replaceChildren();option($('project'),'','All projects')
   for(const [p,set] of projects)option($('project'),p,p+'  ·  '+set.size)
   $('project').value=state.project
  }
- if(document.activeElement!==$('agent')){
+ if(!all.length||document.activeElement!==$('agent')){
   $('agent').replaceChildren();option($('agent'),'','All sessions')
-  for(const id of ids)option($('agent'),id,agents[id][4]+' · '+name(id)+(state.project?'':'  /  '+agents[id][1]))
+  for(const id of ids)option($('agent'),id,guestView?name(id):agents[id][4]+' · '+name(id)+(state.project?'':'  /  '+agents[id][1]))
   $('agent').value=state.agent
  }
 }
@@ -571,10 +571,11 @@ function seek(t){
  state.playing=false;state.time=t;dirty=true
 }
 $('seek').oninput=e=>seek(start+(end-start)*Number(e.target.value)/100000)
-let initialRange=true
+let initialRange=true,guestView=false
 pages.style.display='none'
 const logs=new Map()
 function onLogs(folder,updates,remove=false,hideArchives=false){
+ guestView=Boolean(folder.guest)
  if(remove||hideArchives){
   for(const [key,s] of logs)if(s.folder===folder.id&&(remove||key.endsWith('.zst')))logs.delete(key)
  }
@@ -591,7 +592,7 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
  agents=Object.create(null)
  for(const s of logs.values()){
   const cloud=s.folder==='cloud'
-  agents[s.id]=[s.family,s.project,s.parent||s.id,cloud?s.role?.slice(0,8):s.role||'',cloud?'Cloud':'Local']
+  agents[s.id]=[s.family,guestView?'':s.project,s.parent||s.id,cloud?s.role?.slice(0,8):s.role||'',cloud?'Cloud':'Local']
   if(s.parent&&s.role)aliases.set(s.parent+'/'+s.role,s.id)
  }
  // Some Codex forks repeat earlier parent calls. Keep a single copy and retain
@@ -611,8 +612,11 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
   initialRange=true;cursor=0
   state.live=true;state.playing=false;purposeMode=true
   motion.clear();network=null;hits=[];pages.style.display='none'
+  layout=[];links=[];landings=[];lastPreview=null;hovered=null
+  positions.clear();previousTopology='';statsFor=()=>''
+  tip.textContent=''
   $('detail').hidden=true;$('legend').style.display='none'
-  for(const id of ['stats','feed','range','tokenSum','date','clock'])$(id).replaceChildren()
+  for(const id of ['stats','feed','range','tokenSum','date','clock','barTime','barEvents','barTokens','barCache'])$(id).replaceChildren()
   barData=null;hideBar()
   for(const id of ['graph','bars'])canvas(id)
   select()
@@ -651,7 +655,10 @@ function feed(){
   el('strong',row,flowNames[k]&&b&&agents[a][0]!==agents[b][0]?flowNames[k]+' · '+agents[a][0]+' → '+agents[b][0]:name(a)+(b?' → '+name(b):''))
   if(b)row.title=name(a)+' → '+name(b)
   el('time',row,clock(t)).title=date(t)
-  el('small',row,agents[a][4]+' · '+agents[a][1]+' · '+(purposeMode&&!b&&rows[i][6]!=='Collaboration'?rows[i][6]:kinds[k])+' · '+(rows[i][7]||toolName(v))+(files.length?' · '+files.map(f=>f.label||f).join(', '):''))
+  const action=(purposeMode||guestView)&&!b&&rows[i][6]!=='Collaboration'?rows[i][6]:kinds[k]
+  const detail=guestView?[action,files.length?files.length+(files.length===1?' object':' objects'):'']:
+   [agents[a][4],agents[a][1],action,rows[i][7]||toolName(v),files.map(f=>f.label||f).join(', ')]
+  el('small',row,detail.filter(Boolean).join(' · '))
   tokenMeter(row,rows[i][8],peakUsage,preview?.event===rows[i])
   const event=rows[i]
   if(preview?.event===event)row.style.background='#21405a'
@@ -1130,7 +1137,8 @@ function draw(){
   }else{
    const title=name(n.id)
    if((r*z>=12&&layout.length<20)||z>1.6||layout.length<=8)label(layout.length>20&&z<1.3?title.split(' · ').at(-1):title,x,y+r+16,col,'600 11px',Math.min(122,5.8*r))
-   hits.push({x,y,w:Math.max(r+4,12),h:r+9,id:n.id,p:n.p,text:n.p+'\n'+title+' · '+n.count+' events\n'+n.id.split('/')[0]})
+   const text=title+' · '+n.count+' events'
+   hits.push({x,y,w:Math.max(r+4,12),h:r+9,id:n.id,p:n.p,text:guestView?text:n.p+'\n'+text+'\n'+n.id.split('/')[0]})
   }
  }
  c.globalAlpha=1
@@ -1239,11 +1247,11 @@ async function boot(){
   const config=response.ok?await response.json():null
   if(!config?.projectId||!config.apiKey||!config.appId||config.authDomain!==config.projectId+'.firebaseapp.com')
    throw Error('Missing cloud configuration')
-  const {mountCloud}=await import('./cloud.mjs?v=2')
+  const {mountCloud}=await import('./cloud.mjs?v=3')
   await mountCloud(config,{range,onLogs,size:()=>all.length})
  }catch{
   $('health').textContent='Cloud unavailable'
-  $('cloudStatus').textContent='Could not load the private feed. Try again or open local folders.'
+  $('cloudStatus').textContent='Could not load cloud activity. Try again or open local folders.'
   $('cloudRetry').hidden=false
   $('cloudRetry').onclick=()=>location.reload()
  }

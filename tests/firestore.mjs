@@ -30,14 +30,18 @@ assert.equal(acknowledged.size,25)
 assert.equal(await uploadSession(long,options),1)
 assert.ok(!acknowledged.has(sent.at(-1).id))
 assert.equal(await uploadSession(long,options),0)
+// Use local Firestore with the template identities set to viewer@example.invalid
+// and FRIENDLY_DEVICE. Emulator 1.22 needs -Duser.language=en -Duser.country=US
+// on systems whose default locale has no translated validation messages.
 if(process.env.ORBIT_EMULATOR==='1'){
  const project='demo-orbit'
- const url='http://127.0.0.1:8787/v1/projects/'+project+'/databases/(default)/documents'
+ const port=Number(process.env.ORBIT_EMULATOR_PORT||8787)
+ const url='http://127.0.0.1:'+port+'/v1/projects/'+project+'/databases/(default)/documents'
  const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url')
- const jwt=(user,provider,email)=>{
+ const jwt=(user,provider,email,verified=true)=>{
   const now=Math.floor(Date.now()/1000)
   return [enc({alg:'none',typ:'JWT'}),enc({aud:project,sub:user,user_id:user,iat:now,exp:now+3600,auth_time:now,
-    iss:'https://securetoken.google.com/'+project,email,email_verified:true,firebase:{sign_in_provider:provider,identities:{}}}),''].join('.')
+    iss:'https://securetoken.google.com/'+project,email,email_verified:verified,firebase:{sign_in_provider:provider,identities:{}}}),''].join('.')
  }
  const owner=jwt('reader','google.com','viewer@example.invalid')
  const other=jwt('reader2','google.com','another@example.invalid')
@@ -51,8 +55,56 @@ if(process.env.ORBIT_EMULATOR==='1'){
  await write(writer,batch)
  await write(writer,batch)
  assert.equal(await get(owner),200)
- for(const who of [undefined,other,writer])assert.ok([401,403].includes(await get(who)))
+ const unverified=jwt('reader','google.com','viewer@example.invalid',false)
+ const wrongProvider=jwt('reader','password','viewer@example.invalid')
+ for(const who of [undefined,other,writer,unverified,wrongProvider])assert.ok([401,403].includes(await get(who)))
  for(const who of [owner,other,jwt('NEW_DEVICE','anonymous')])await assert.rejects(write(who,batch),/403/)
  await assert.rejects(write(writer,[{...batch[0],fromMs:-1}]),/403/)
- console.log('Private reader, device write-only, anonymous/foreign denial and schema checks passed')
+ const call=(method,path,token,body)=>fetch(url+path,{method,headers:{
+  'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})
+ },body:body&&JSON.stringify(body)})
+ const denied=async request=>assert.ok([401,403].includes((await request).status))
+ const now=Date.now(),cutoff=now-604800000
+ const path=id=>'/orbitPublicV1/'+id.repeat(64)
+ const put=(token,id,fromMs,toMs,fields={})=>call('PATCH',path(id),token,{fields:{
+  fromMs:{integerValue:String(fromMs)},toMs:{integerValue:String(toMs)},payload:{stringValue:'{}'},...fields
+ }})
+ const query=(since,token,collectionId='orbitPublicV1')=>call('POST',':runQuery',token,{structuredQuery:{
+  from:[{collectionId}],orderBy:[{field:{fieldPath:'fromMs'},direction:'DESCENDING'}],
+  where:{fieldFilter:{field:{fieldPath:'fromMs'},op:'GREATER_THAN_OR_EQUAL',value:{integerValue:String(since)}}}
+ }})
+ const stranger=jwt('NEW_DEVICE','anonymous')
+ for(const who of [undefined,other,owner,stranger,jwt('FRIENDLY_DEVICE','google.com')]){
+  await denied(put(who,'a',now-1000,now))
+ }
+ await denied(put(writer,'a',now-3600001,now))
+ await denied(put(writer,'a',now,now+600000))
+ await denied(put(writer,'a',cutoff-120000,cutoff-119000))
+ await denied(put(writer,'a',now,now,{original:{stringValue:'private'}}))
+ await denied(put(writer,'g',now,now))
+ assert.equal((await put(writer,'a',now-1000,now)).status,200)
+ assert.equal((await put(writer,'a',now-1000,now+10)).status,200)
+ // The 60-second grace applies to upload latency only. A mixed-age batch is
+ // immediately unavailable to guests even if they request it by document ID.
+ assert.equal((await put(writer,'b',cutoff-5000,cutoff+60000)).status,200)
+ assert.equal((await put(writer,'c',cutoff-5000,cutoff-2000)).status,200)
+ for(const who of [undefined,other,owner]){
+  assert.equal((await call('GET',path('a'),who)).status,200)
+  await denied(call('GET',path('b'),who))
+  await denied(call('GET',path('c'),who))
+  await denied(call('GET','/orbitPublicV1',who))
+  await denied(query(cutoff-1,who))
+  const response=await query(cutoff+30000,who)
+  assert.equal(response.status,200)
+  const result=await response.json()
+  assert.deepEqual(result.filter(r=>r.document).map(r=>r.document.name.split('/').at(-1)),['a'.repeat(64)])
+ }
+ await denied(query(cutoff+30000,undefined,'orbitBatches'))
+ await denied(call('GET','/orbitBatches/'+batch[0].id))
+ for(const who of [undefined,stranger,owner])await denied(call('DELETE',path('c'),who))
+ await denied(call('DELETE',path('a'),writer))
+ await denied(call('DELETE',path('b'),writer))
+ await denied(call('DELETE','/orbitBatches/'+batch[0].id,writer))
+ assert.equal((await call('DELETE',path('c'),writer)).status,200)
+ console.log('Verified private owner, enrolled writer, constrained guest queries, expiration and cleanup')
 }
