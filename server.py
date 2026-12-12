@@ -257,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path=='/':
             body=(ROOT/'docs'/'index.html').read_bytes()
             mime='text/html'
-        elif url.path in ('/network.js','/codex-worker.js'):
+        elif url.path in ('/network.js','/codex-worker.js','/sources.js','/adapters.js','/zstd.js','/vendor/fzstd-0.1.1.js'):
             body=(ROOT/'docs'/url.path[1:]).read_bytes()
             mime='application/javascript'
         elif url.path in ('/network','/windows'):

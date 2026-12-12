@@ -23,7 +23,8 @@ function option(parent,value,text){
 function color(id){return palette[agents[id]?.[0]]||'#a1bad4'}
 function name(id){
  const [family,,,role]=agents[id]
- return family+' · '+(role||id.slice(0,8))
+ const shortId=family==='Gemini'?id.split('@')[0].slice(-8):id.split('@')[0].slice(0,8)
+ return family+' · '+(role||shortId)
 }
 function toolName(s){
  return s.replace(/^mcp__/,'').replaceAll('__',' / ')
@@ -535,6 +536,7 @@ function rebuild(changed=false){
  if(!state.live&&relevant.length&&relevant[0][0]>start)start=relevant[0][0]
  rows=relevant.filter(e=>e[0]>=start&&e[0]<=end)
  if(!state.live&&rows.length)start=rows[0][0]
+ if(end<=start)end=start+1
  if(state.live)state.time=end
  else if(changed)state.time=rows[0]?.[0]||start
  state.time=Math.max(start,Math.min(end,state.time))
@@ -569,119 +571,65 @@ function seek(t){
  state.playing=false;state.time=t;dirty=true
 }
 $('seek').oninput=e=>seek(start+(end-start)*Number(e.target.value)/100000)
-const openFolder=el('button',document.querySelector('header'),'Open Codex folder','connect')
-$('health').before(openFolder)
-const intro=el('div',$('feed'),'','empty')
-el('strong',intro,'Connect Codex')
-el('p',intro,'Choose the sessions folder inside .codex, or a year, month or day within it. Event data stays in this browser.')
-el('p',intro,'Mac · Press ⌘ ⇧ G in the picker and enter ~/.codex/sessions')
-el('p',intro,'Windows · Enter %USERPROFILE%\\.codex\\sessions')
-const resume=el('button',intro,'Resume folder')
-resume.hidden=true
-let source,stored,store,generation=0,initialRange=true
+let initialRange=true
 pages.style.display='none'
 const logs=new Map()
-function assemble(){
+function onLogs(folder,updates,remove=false,hideArchives=false){
+ if(remove||hideArchives){
+  for(const [key,s] of logs)if(s.folder===folder.id&&(remove||key.endsWith('.zst')))logs.delete(key)
+ }
+ for(const [path,s] of updates){
+  const key=folder.id+'/'+path
+  if(s?.from){
+   const existing=logs.get(key)
+   existing.rows.length=s.from
+   for(const row of s.rows)existing.rows.push(row)
+  }else if(s)logs.set(key,{...s,family:folder.family,folder:folder.id})
+  else logs.delete(key)
+ }
  const aliases=new Map(),seen=new Set(),events=[]
  agents=Object.create(null)
  for(const s of logs.values()){
-  agents[s.id]=['Codex',s.project,s.parent||s.id,s.role||'','Local']
+  agents[s.id]=[s.family,s.project,s.parent||s.id,s.role||'','Local']
   if(s.parent&&s.role)aliases.set(s.parent+'/'+s.role,s.id)
  }
- // Forked sessions can include copies of their parent's earlier calls.
+ // Some Codex forks repeat earlier parent calls. Keep a single copy and retain
+ // the original target name so it can resolve when more sessions are loaded.
  for(const s of logs.values())for(const row of s.rows){
-  const key=row[0]+':'+row[9]
+  const key=s.family+':'+row[0]+':'+row[9]
   if(seen.has(key))continue
   seen.add(key)
-  const dest=row[3]
-  const event=row.slice(0,9)
-  event[3]=dest&&(agents[dest]?dest:aliases.get(s.id+'/'+dest)||aliases.get(s.parent+'/'+dest)||(dest==='root'&&agents[s.parent]?s.parent:'')||'')
-  events.push(event)
+  if(row[3]||row[10]){
+   const dest=row[10]??=row[3]
+   row[3]=agents[dest]?dest:aliases.get(s.id+'/'+dest)||aliases.get(s.parent+'/'+dest)||(dest==='root'&&agents[s.parent]?s.parent:'')||''
+  }
+  events.push(row)
  }
  all=events.sort((a,b)=>a[0]-b[0])
- const active=preview
- if(initialRange&&state.live&&all.length&&all.at(-1)[0]<Date.now()-state.window){
-  range.value='0';state.window=0
- }
- if(all.length)initialRange=false
- rebuild()
- if(active){
-  const event=rows.find(r=>r[0]===active.event[0]&&r[1]===active.event[1]&&r[4]===active.event[4])
-  if(event)preview={...active,event}
- }
-}
-function startFolder(handle){
- generation++
- initialRange=true
- source?.terminate()
- source=new Worker('./codex-worker.js')
- stored=handle
- if(store)store.transaction('folders','readwrite').objectStore('folders').put(handle,'last')
- logs.clear();all=[];agents={};rows=[];cursor=0
- motion.clear();network=null;hits=[];purposeMode=true;pages.style.display='none'
- $('detail').hidden=true;$('stats').replaceChildren();$('tokenSum').textContent=''
- $('range').replaceChildren();$('clock').textContent='';$('date').textContent=''
- state.live=true;state.playing=false
- select()
- $('feed').replaceChildren()
- $('graph').getContext('2d').clearRect(0,0,$('graph').width,$('graph').height)
- $('bars').getContext('2d').clearRect(0,0,$('bars').width,$('bars').height)
- $('health').textContent='Reading Codex…'
- openFolder.textContent='Change folder'
- source.onerror=()=>{$('health').textContent='Reader failed · Reopen folder'}
- source.onmessage=({data})=>{
-  if(data.error){$('health').textContent=data.error;return}
-  const {updates,done,count,errors}=data
-  for(const [key,s] of updates)if(s)logs.set(key,s);else logs.delete(key)
-  if(updates.length){
-   assemble()
-   if(!all.length){
-    $('graph').getContext('2d').clearRect(0,0,$('graph').width,$('graph').height)
-    $('feed').replaceChildren()
-   }
-  }
-  else if(state.live&&state.window){
-   start=end-state.window
-   if(rows.length&&rows[0][0]<start)rebuild()
-  }
-  $('health').textContent=done<count?'Indexing '+done+'/'+count:
-   !count?'No Codex logs':(errors?errors+' unreadable':'Watching')+' · '+all.length.toLocaleString()+' events'
-  if(done===count&&!all.length)$('feed').textContent='No tool calls found. Choose .codex/sessions or a dated subfolder.'
- }
- source.postMessage(handle)
-}
-openFolder.onclick=async()=>{
- try{
-  const handle=await showDirectoryPicker({id:'orbit-codex',mode:'read'})
-  startFolder(handle)
- }catch(e){if(e.name!=='AbortError')$('health').textContent='Folder access denied'}
-}
-resume.onclick=async()=>{
- try{if(await stored.requestPermission({mode:'read'})==='granted')startFolder(stored)}
- catch{$('health').textContent='Reopen folder'}
-}
-async function restore(){
- $('health').textContent='Choose a folder'
- if(!window.showDirectoryPicker){
-  openFolder.disabled=true
-  intro.textContent='Open this page in desktop Chrome or Edge over HTTPS or localhost to enable folder access.'
+ if(!all.length){
+  initialRange=true;cursor=0
+  state.live=true;state.playing=false;purposeMode=true
+  motion.clear();network=null;hits=[];pages.style.display='none'
+  $('detail').hidden=true;$('legend').style.display='none'
+  for(const id of ['stats','feed','range','tokenSum','date','clock'])$(id).replaceChildren()
+  barData=null;hideBar()
+  for(const id of ['graph','bars'])canvas(id)
+  select()
   return
  }
- const q=indexedDB.open('orbit-folder',1)
- q.onupgradeneeded=()=>q.result.createObjectStore('folders')
- q.onsuccess=()=>{
-  store=q.result
-  const get=store.transaction('folders').objectStore('folders').get('last')
-  get.onsuccess=async()=>{
-   if(generation||!get.result)return
-   const h=get.result
-   try{
-    const allowed=await h.queryPermission({mode:'read'})==='granted'
-    if(generation)return
-    if(allowed)startFolder(h)
-    else{stored=h;resume.hidden=false}
-   }catch{}
-  }
+ if(initialRange&&state.live&&all.at(-1)[0]<Date.now()-state.window){
+  range.value='0';state.window=0
+ }
+ initialRange=false
+ if(state.agent&&!agents[state.agent]||state.project&&!all.some(r=>agents[r[1]][1]===state.project)){
+  select()
+  return
+ }
+ const active=preview
+ rebuild()
+ if(active){
+  const event=rows.find(r=>r[0]===active.event[0]&&r[1]===active.event[1]&&r[9]===active.event[9])
+  if(event)preview={...active,event,limit:Math.min(active.limit,rows.length)}
  }
 }
 function feed(){
@@ -789,8 +737,10 @@ function timelineBins(data,from,to,n){
 }
 function timeline(){
  const [c,w,h]=canvas('bars'),n=Math.max(1,Math.floor(w/5))
- const stats=timelineBins(rows,start,end,n)
- barData={from:start,to:end,bins:stats}
+ // Playback only moves the playhead. Reuse counts until the range or data changes.
+ if(barData?.rows!==rows||barData.bins.length!==n||end-barData.to>=1000||barData.to>end)
+  barData={rows,from:start,to:end,bins:timelineBins(rows,start,end,n)}
+ const stats=barData.bins
  showBar()
  const bins=stats.map(b=>byTokens?b.total:b.count)
  const peak=Math.max(1,...bins),ratio=(state.time-start)/(end-start)
@@ -1233,7 +1183,13 @@ window.onresize=()=>{dirty=true}
 function frame(t){
  const dt=Math.min(100,t-lastTick);lastTick=t
  if(all.length){
-  if(state.live){end=state.time=Date.now()}
+  if(state.live){
+   end=state.time=Date.now()
+   if(state.window){
+    start=end-state.window
+    if(rows.length&&rows[0][0]<start)rebuild()
+   }
+  }
   else if(state.playing){
    const next=rows[find(state.time)]?.[0]
    const prev=rows[find(state.time)-1]?.[0]
@@ -1263,5 +1219,5 @@ function frame(t){
  requestAnimationFrame(frame)
 }
 $('legend').style.display='none'
-restore()
+mountSources(onLogs)
 requestAnimationFrame(frame)

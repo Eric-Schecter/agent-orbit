@@ -59,7 +59,7 @@ function record(s,e){
      (prev!=null&&total-prev!==u.total_tokens))return
   const usage={total:u.total_tokens,input:u.input_tokens,output:u.output_tokens,cached:u.cached_input_tokens||0,
    reasoning:u.reasoning_output_tokens||0,shared:calls.length,group:s.id+':'+s.offset}
-  for(const i of calls)s.rows[i][8]=usage
+  for(const i of calls){s.rows[i]=s.rows[i].slice();s.rows[i][8]=usage}
  }
 }
 const decoder=new TextDecoder()
@@ -69,95 +69,205 @@ async function marker(file,size){
  for(const b of bytes)hash=(Math.imul(31,hash)+b)|0
  return hash
 }
-async function scan(file,s){
- // Offsets are bytes. Retry an unterminated final line on the next poll.
- let pos=s.offset,tail=new Uint8Array(),skip=false
- for await(const chunk of file.slice(pos).stream()){
+const codexHeader=/session_meta|_call"|token_count|task_started|task_complete|turn_aborted|compacted/
+// File offsets are bytes, including newlines. Keep an incomplete last line for the next read.
+// Buffer only matching records. A multi-MB image result should not be joined or decoded.
+async function readLines(file,s,consume,header,stream=file.slice(s.offset).stream()){
+ let pos=s.offset,parts=[],length=0,skip=false,yielded=Date.now()
+ const relevant=bytes=>!header||header.test(decoder.decode(bytes.subarray(0,384)))
+ for await(const chunk of stream){
   let start=0
   while(start<chunk.length){
    const nl=chunk.indexOf(10,start),end=nl<0?chunk.length:nl
-   let line=chunk.subarray(start,end)
-   if(!skip&&tail.length){
-    const joined=new Uint8Array(tail.length+line.length)
-    joined.set(tail);joined.set(line,tail.length);line=joined;tail=new Uint8Array()
-   }
+   const part=chunk.subarray(start,end)
+   length+=part.length
+   if(!skip&&length===part.length&&part.length>=384&&!relevant(part))skip=true
+   if(length>8*1024*1024)skip=true
    if(nl<0){
-    if(line.length>2000000||line.length>400&&!/session_meta|_call"|token_count|task_started|task_complete|turn_aborted|compacted/.test(decoder.decode(line.subarray(0,300))))skip=true
-    if(!skip)tail=line.slice()
+    if(!skip)parts.push(part.slice())
     break
    }
    s.offset=pos+end+1
-   if(!skip&&/session_meta|_call"|token_count|task_started|task_complete|turn_aborted|compacted/.test(decoder.decode(line.subarray(0,300))))
-    record(s,parse(decoder.decode(line)))
-   skip=false;start=end+1
+   if(!skip&&length){
+    let line=part
+    if(parts.length){
+     line=new Uint8Array(length)
+     let offset=0
+     for(const piece of parts){line.set(piece,offset);offset+=piece.length}
+     line.set(part,offset)
+    }
+    if(relevant(line))consume(s,parse(decoder.decode(line)))
+   }
+   parts=[];length=0;skip=false;start=end+1
   }
   pos+=chunk.length
+  if(Date.now()-yielded>60){
+   await new Promise(resolve=>setTimeout(resolve,0))
+   yielded=Date.now()
+  }
  }
+}
+async function scan(file,s){
+ if(file.name.endsWith('.zst')){
+  await readLines(file,s,record,codexHeader,zstdStream(file))
+ }else if(s.family==='Claude')await scanClaude(file,s)
+ else if(s.family==='Gemini')await scanGemini(file,s)
+ else await readLines(file,s,record,codexHeader)
  s.marker=await marker(file,file.size)
  s.size=file.size;s.modified=file.lastModified
 }
-const sessions=new Map()
-let root,db
+const sessions=new Map(),failures=new Set(),updates=new Map()
+let root,db,family,id,archives,observer,timer,scanning=false,pendingScan=false
+let count=0,compressed=0,checked=0,lastFlush=0,cacheWarning=false,firstScan=true
+let lastArchiveCheck=0,scheduled=false
 function request(q){return new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)})}
 async function cache(){
  const q=indexedDB.open('orbit-codex-v1',1)
  q.onupgradeneeded=()=>q.result.createObjectStore('files')
  db=await request(q)
 }
-async function list(dir,out,prefix=''){
+function fileKey(key){
+ // The first single-folder version used unprefixed keys. Reuse its existing index.
+ return id==='last'?key:[id,key]
+}
+function matches(name){
+ if(family==='Claude')return /\.jsonl$/i.test(name)
+ if(family==='Gemini')return /^session-.*\.jsonl?$/i.test(name)
+ return /^rollout-.*\.jsonl(\.zst)?$/.test(name)
+}
+function visit(name,depth){
+ if(family==='Codex')return /^(sessions|archived_sessions|\d{1,4})$/.test(name)
+ if(family==='Gemini')return depth===0||name==='chats'
+ return depth<2||name==='subagents'
+}
+async function list(dir,files,prefix='',depth=0){
  for await(const h of dir.values()){
   if(h.kind==='directory'){
-   if(/^(sessions|archived_sessions|\d{1,4})$/.test(h.name))await list(h,out,prefix+h.name+'/')
-  }else if(/^rollout-.*\.jsonl$/i.test(h.name))out.push([prefix+h.name,h])
+   if(visit(h.name,depth))await list(h,files,prefix+h.name+'/',depth+1)
+  }else if(matches(h.name))files.push({key:prefix+h.name,h,archive:h.name.endsWith('.zst')})
  }
+}
+function flush(force=false){
+ if(!force&&Date.now()-lastFlush<800)return
+ postMessage({updates:[...updates],checked,count,compressed,errors:failures.size,cacheWarning})
+ updates.clear();lastFlush=Date.now()
+}
+async function read({key,h,archive}){
+ try{
+  const file=await h.getFile()
+  let s=sessions.get(key),from=0
+  if(!s&&db)s=await request(db.transaction('files').objectStore('files').get(fileKey(key))).catch(()=>null)
+  const changed=file.size!==s?.size||file.lastModified!==s?.modified
+  if(changed){
+   const append=s&&!archive&&file.size>s.size&&await marker(file,s.size)===s.marker
+   if(!append){
+    const parts=key.split('/')
+    const project=family==='Gemini'&&parts.at(-2)==='chats'?(parts.at(-3)||root.name):family
+    const stem=h.name.replace(/\.jsonl?(\.zst)?$/,'')
+    const uid=family==='Codex'?stem.slice(-36):stem+'@'+family
+    s={id:uid,family,project,rows:[],pending:[],offset:0}
+   }else if(sessions.has(key)){
+    // Keep the last good snapshot if the file changes underneath a streaming read.
+    // Codex appends can change the usage of pending calls as well as adding rows.
+    if(family==='Codex')from=s.pending[0]??s.rows.length
+    s={...s,rows:s.rows.slice(),pending:s.pending.slice()}
+    if(s.requests)s.requests=structuredClone(s.requests)
+   }
+   await scan(file,s)
+   if(db)await request(db.transaction('files','readwrite').objectStore('files').put(s,fileKey(key))).catch(()=>{cacheWarning=true})
+  }
+  if(changed||!sessions.has(key)){
+   const {id,project,parent,role,rows}=s
+   if(!from||from<rows.length)updates.set(key,{id,project,parent,role,from,rows:from?rows.slice(from):rows})
+   sessions.set(key,s)
+  }
+  failures.delete(key)
+ }catch(e){
+  if(e.name==='NotAllowedError')throw e
+  failures.add(key)
+ }
+}
+function failed(e){
+ clearTimeout(timer)
+ observer?.disconnect()
+ postMessage({error:e.name==='NotAllowedError'?'Permission needed':'Folder unavailable'})
+}
+// New events stay responsive while older compressed files are indexed sequentially.
+let archiveQueue=[],unpacking=false
+async function unpack(){
+ if(unpacking)return
+ unpacking=true
+ try{
+  while(archiveQueue.length){
+   const entry=archiveQueue.shift()
+   await read(entry)
+   checked++;flush()
+  }
+  flush(true)
+ }catch(e){failed(e)}
+ finally{unpacking=false}
 }
 async function poll(){
- let errors=0,done=0,updates=[],last=0
- const files=[]
- function flush(){
-  postMessage({updates,done,count:files.length,errors});updates=[];last=Date.now()
- }
+ if(scanning){pendingScan=true;return}
+ scanning=true;pendingScan=false;scheduled=false
  try{
+  const files=[]
   await list(root,files)
-  files.sort((a,b)=>b[1].name.localeCompare(a[1].name))
-  async function read([key,h]){
-   try{
-    const file=await h.getFile()
-    let s=sessions.get(key)
-    if(!s&&db)s=await request(db.transaction('files').objectStore('files').get(key)).catch(()=>null)
-    if(!s||file.size<s.size||file.size===s.size&&file.lastModified!==s.modified||
-       file.size>s.size&&await marker(file,s.size)!==s.marker)
-     s={id:h.name.slice(-42,-6),project:'Codex',rows:[],pending:[],offset:0}
-    const changed=file.size!==s.size||file.lastModified!==s.modified
-    if(changed){
-     // A file can change during a read. Commit the new cursor only on success.
-     if(sessions.has(key))s=structuredClone(s)
-     await scan(file,s)
-     if(db)await request(db.transaction('files','readwrite').objectStore('files').put(s,key)).catch(()=>{})
-    }
-    if(changed||!sessions.has(key))updates.push([key,s])
-    sessions.set(key,s)
-   }catch{errors++}
-   }
-  // Revisit recent sessions while old logs are still being indexed.
-  let recent=Date.now()
-  for(const entry of files){
-   await read(entry)
-   done++
-   if(Date.now()-recent>2000){
-    for(const hot of files.slice(0,Math.min(8,done)))await read(hot)
-    recent=Date.now()
-   }
-   if(Date.now()-last>1000&&done<files.length)flush()
+  const plain=files.filter(f=>!f.archive)
+  const packed=files.filter(f=>f.archive)
+  compressed=packed.length
+  count=plain.length+(archives?compressed:0)
+  checked=0
+  const keys=new Set(files.map(x=>x.key))
+  for(const key of sessions.keys())if(!keys.has(key)){
+   sessions.delete(key);updates.set(key,null)
   }
-  const keys=new Set(files.map(x=>x[0]))
-  for(const key of sessions.keys())if(!keys.has(key)){sessions.delete(key);updates.push([key,null])}
-  flush()
- }catch{postMessage({error:'Folder unavailable · Reopen folder'})}
- setTimeout(poll,2000)
+  for(const key of failures)if(!keys.has(key))failures.delete(key)
+  // Stat in bounded batches so a long-lived, recently resumed session comes first.
+  if(firstScan){
+   // On a restart the UI may still have events from files removed while access was lost.
+   postMessage({manifest:files.filter(f=>archives||!f.archive).map(f=>f.key)})
+   firstScan=false
+   for(let i=0;i<plain.length;i+=12)await Promise.all(plain.slice(i,i+12).map(async f=>{
+    try{f.time=(await f.h.getFile()).lastModified}catch{f.time=0}
+   }))
+   plain.sort((a,b)=>b.time-a.time)
+  }
+  for(let i=0;i<plain.length;i+=6){
+   const batch=plain.slice(i,i+6)
+   await Promise.all(batch.map(read))
+   checked+=batch.length
+   if(updates.size&&checked<plain.length)flush()
+  }
+  if(archives&&!unpacking){
+   const verify=Date.now()-lastArchiveCheck>60000
+   if(verify)lastArchiveCheck=Date.now()
+   archiveQueue=packed.filter(f=>verify||!sessions.has(f.key)&&!failures.has(f.key)).sort((a,b)=>b.key.localeCompare(a.key))
+   if(archiveQueue.length)unpack()
+  }
+  if(archives)checked=Math.max(0,count-archiveQueue.length-Number(unpacking))
+  flush(true)
+  timer=setTimeout(poll,pendingScan?150:observer?30000:2000)
+ }catch(e){failed(e)}
+ finally{scanning=false}
 }
-onmessage=async e=>{
- root=e.data
- await cache().catch(()=>{})
+function schedule(){
+ if(scheduled)return
+ clearTimeout(timer)
+ if(scanning)pendingScan=true
+ else{scheduled=true;timer=setTimeout(poll,350)}
+}
+onmessage=async({data})=>{
+ if(data.refresh){if(root)schedule();return}
+ ;({handle:root,id,family,archives}=data)
+ if(family!=='Codex')importScripts('./adapters.js')
+ if(archives)importScripts('./zstd.js')
+ await cache().catch(()=>{cacheWarning=true})
+ if(typeof FileSystemObserver==='function'){
+  try{
+   observer=new FileSystemObserver(schedule)
+   await observer.observe(root,{recursive:true})
+  }catch{observer=null}
+ }
  poll()
 }

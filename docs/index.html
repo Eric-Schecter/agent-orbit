@@ -74,13 +74,65 @@ nav{background:transparent;border:0}nav .on{background:#70bfff16;color:#a4d7ff;b
 @media(max-width:1350px){.brand small{display:none}nav button{padding-inline:10px}}
 @media(max-width:1170px){.controls{order:1;width:100%;justify-content:center;flex-wrap:wrap}}
 @media(max-width:760px){.controls{gap:6px}#clock{font-size:14px}#rangeSelect{font-size:12px}}
+.welcome main,.welcome header nav,.welcome .controls,.welcome #manage,
+body:not(.welcome) #landing,.welcome #closeSources{display:none}
+#landing{width:min(560px,90vw);margin:auto;padding:30px 0 10vh}
+#manage{white-space:nowrap}
+#sourceDialog{color:inherit;background:#0d1726;border:1px solid #31445b;border-radius:16px;
+ width:min(580px,95vw);padding:0;box-shadow:0 22px 100px #02060c99}
+#sourceDialog::backdrop{background:#030810ae;backdrop-filter:blur(5px)}
+#sourceDialog #sourcePanel{padding:26px}
+#sourcePanel{position:relative;line-height:1.5}
+#sourcePanel h2{font-size:24px;letter-spacing:-.6px;margin:0}
+.welcome #sourcePanel h2{font-size:clamp(28px,4vw,38px);letter-spacing:-1.2px}
+#sourcePanel p{color:#a6b8d1;font-size:14px;margin:6px 0 22px}
+#sourcePanel #pickerHint{font-size:12px;color:#93a2bb;margin:14px 0 0}
+#sourcePanel #notice{color:#f2c683;font-size:13px;margin:10px 0 0}
+#closeSources{position:absolute;top:22px;right:20px;font-size:21px;color:#b0c4de;background:none;border:0}
+.sourceChoice{display:grid;align-items:center;grid-template-columns:10px 1fr 2fr auto;gap:14px;
+ width:100%;border:0;border-radius:0;border-top:1px solid #91baf122;background:none;padding:18px 6px;text-align:left}
+.sourceChoice:last-child{border-bottom:1px solid #91baf122}
+.sourceChoice:hover{background:#86c3ff0a}
+.sourceChoice .dot{width:9px;height:9px;box-shadow:0 0 16px currentColor}
+.sourceChoice code{font:12px ui-monospace,monospace;color:#a3b4cb;overflow-wrap:anywhere}
+.sourceChoice span{color:#8ad9ff;font-size:13px}
+.savedFolder{display:flex;align-items:center;gap:6px;padding:12px 0;overflow-wrap:anywhere}
+.savedFolder>div{margin-right:auto}
+.savedFolder small{display:block;color:#85cdbd;margin-top:2px}
+.savedFolder button{font-size:12px;padding:6px 9px;color:#94ddff}
+.savedFolder .forget{color:#a4b1c5;border:none;background:none}
+.savedFolder .forget:hover{color:#ffb0a7}
+.savedFolder label{font-size:12px;color:#c3cfe1;cursor:pointer}
+.savedFolder input{margin:7px 6px 0 0;accent-color:#83d6ff;vertical-align:-1px}
+#savedFolders:not(:empty){margin-bottom:14px}
+@media(max-width:600px){
+ .sourceChoice{grid-template-columns:9px 1fr auto;gap:5px 12px;padding:13px 4px}
+ .sourceChoice code{grid-area:2/2/3/4}
+ #sourceDialog #sourcePanel{padding:18px}
+ #closeSources{top:14px;right:8px}
+ .savedFolder{flex-wrap:wrap}
+ .savedFolder>div{width:100%}
+}
 </style>
+<body class="welcome">
 <header>
 <div class="brand"><svg width="33" height="33" viewBox="0 0 36 36" fill="none" stroke="#7ed7ff" stroke-width="1.6"><circle cx="18" cy="18" r="12"/><ellipse cx="18" cy="18" rx="17" ry="6" transform="rotate(-36 18 18)"/><circle cx="28" cy="10" r="3" fill="#a6e5ff"/><circle cx="18" cy="18" r="3" fill="#7ed7ff"/></svg>Orbit <small>Agent Monitor</small></div>
 <nav><button id="history">Replay</button><button id="live" class="on">Live</button></nav>
 <div class="controls"><button id="play" aria-label="Play or pause">Ⅱ</button><select id="speed" aria-label="Playback speed"><option>1×</option><option selected>4×</option><option>16×</option><option>64×</option><option>256×</option></select><button id="skip">Next ›</button><button id="tokenMode" aria-pressed="false" title="Switch between event counts and token usage">Events ⇄</button><small id="date"></small><span id="clock"></span></div>
-<div id="health">Choose a folder</div>
+<button id="manage" class="connect">Sources</button><div id="health">Local only</div>
 </header>
+<div id="landing">
+ <section id="sourcePanel">
+  <button id="closeSources" aria-label="Close sources">×</button>
+  <h2 id="sourceTitle">Local sources</h2>
+  <p>Choose a log folder to follow your agents and replay their work. Your data stays in this browser.</p>
+  <div id="savedFolders"></div>
+  <div id="sourceChoices"></div>
+  <p id="pickerHint"></p>
+  <p id="notice" role="status"></p>
+ </section>
+</div>
+<dialog id="sourceDialog" aria-labelledby="sourceTitle"></dialog>
 <main>
 <div class="row"><div class="title"></div><div class="metrics muted" id="stats"></div></div>
 <div class="workspace">
@@ -203,5 +255,7 @@ function clearLegacyRoute(){
 clearLegacyRoute()
 window.addEventListener('hashchange',clearLegacyRoute)
 </script>
-<script src="./network.js?v=codex1"></script>
+<script src="./sources.js?v=local2"></script>
+<script src="./network.js?v=local2"></script>
+</body>
 </html>

@@ -1,0 +1,195 @@
+'use strict'
+// Each read-only grant is independent. A revoked grant must not stop other agents.
+async function mountSources(onLogs){
+ const folders=new Map(),panel=$('sourcePanel'),modal=$('sourceDialog')
+ const types=[
+  ['Codex','Codex','.codex/sessions'],
+  ['Claude','Claude Code','.claude/projects'],
+  ['Gemini','Gemini CLI','.gemini/tmp']
+ ]
+ const win=/Win/.test(navigator.platform)
+ let db
+ const note=text=>{$('notice').textContent=text}
+ function request(q){return new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)})}
+ function save(f){
+  if(!db)return
+  const {handle,family,archives}=f
+  try{
+   const t=db.transaction('folders','readwrite')
+   t.onabort=()=>note('Folder access could not be saved. Reopen the folder next time.')
+   t.objectStore('folders').put({handle,family,archives},f.id)
+  }catch{note('This browser cannot remember folders. Access is limited to this tab.')}
+ }
+ function summary(){
+  const list=[...folders.values()]
+  const running=list.filter(f=>f.worker)
+  const waiting=list.some(f=>!f.worker)
+  $('manage').textContent=waiting?'Review sources':list.length?'Sources · '+list.length:'Sources'
+  $('health').textContent=running.some(f=>f.busy)?'Indexing…':waiting?'Access needed':
+   list.some(f=>f.errors)?'Check sources':all.length?all.length.toLocaleString()+' events':'Local only'
+  const welcome=!all.length
+  document.body.classList.toggle('welcome',welcome)
+  if(welcome&&modal.open)modal.close()
+  const host=welcome?$('landing'):modal
+  if(panel.parentElement!==host)host.append(panel)
+ }
+ function remove(f){
+  f.worker?.terminate()
+  f.worker=null
+  note('')
+  folders.delete(f.id)
+  f.item.remove()
+  if(db)db.transaction('folders','readwrite').objectStore('folders').delete(f.id)
+  // Only remove Orbit's cached records for this source, never the underlying files.
+  const q=indexedDB.open('orbit-codex-v1',1)
+  q.onupgradeneeded=()=>q.result.createObjectStore('files')
+  q.onsuccess=()=>{
+   const index=q.result
+   const range=f.id==='last'?IDBKeyRange.bound('','\uffff'):IDBKeyRange.bound([f.id],[f.id,[]])
+   index.transaction('files','readwrite').objectStore('files').delete(range)
+   index.close()
+  }
+  onLogs(f,[],true)
+  summary()
+ }
+ function pause(f,message){
+  f.worker?.terminate()
+  f.worker=null
+  f.status.textContent=message
+  f.resume.hidden=false
+  f.resume.textContent='Resume'
+  summary()
+ }
+ function start(f){
+  if(!folders.has(f.id))return
+  f.worker?.terminate()
+  const worker=f.worker=new Worker('./codex-worker.js?v=local2')
+  f.resume.hidden=true
+  f.busy=true
+  f.status.textContent='Reading folder…'
+  summary()
+  worker.onerror=()=>pause(f,'Reader failed · Try again')
+  worker.onmessage=({data})=>{
+   if(worker!==f.worker||!folders.has(f.id))return
+   if(data.error)return pause(f,data.error)
+   if(data.manifest){
+    const known=new Set(data.manifest)
+    const stale=[]
+    for(const [key,s] of logs)if(s.folder===f.id){
+     const path=key.slice(f.id.length+1)
+     if(!known.has(path))stale.push([path,null])
+    }
+    if(stale.length){onLogs(f,stale);summary()}
+    return
+   }
+   const {updates,count,checked,compressed,errors,cacheWarning}=data
+   if(updates.length)onLogs(f,updates)
+   f.errors=errors
+   f.busy=checked<count
+   let label=f.busy?'Indexing '+checked+' / '+count:count?'Watching '+count+' file'+(count===1?'':'s'):'No matching logs'
+   if(errors)label+=' · '+errors+' unreadable'
+   if(cacheWarning)label+=' · Cache unavailable'
+   if(!f.busy&&count&&!errors&&!all.length)label+=' · No activity recorded'
+   f.status.textContent=label
+   if(f.archive){
+    f.archive.hidden=!compressed&&!f.archives
+    f.archiveLabel.textContent='Include compressed history'+(compressed?' ('+compressed.toLocaleString()+(compressed===1?' file)':' files)'):'')
+   }
+   summary()
+  }
+  worker.postMessage({handle:f.handle,family:f.family,id:f.id,archives:f.archives})
+ }
+ async function resume(f,interactive){
+  try{
+   const permission=interactive?await f.handle.requestPermission({mode:'read'}):await f.handle.queryPermission({mode:'read'})
+   if(permission==='granted')start(f)
+   else pause(f,permission==='denied'?'Access denied · Check site permissions':'Permission needed')
+  }catch{pause(f,'Unable to open · Remove and add again')}
+ }
+ function register(f){
+  folders.set(f.id,f)
+  const item=f.item=el('div',$('savedFolders'),'','savedFolder')
+  const info=el('div',item,'')
+  el('strong',info,f.family+' / '+f.handle.name)
+  f.status=el('small',info,'Checking access…')
+  f.resume=el('button',item,'Resume')
+  f.resume.hidden=true
+  f.resume.onclick=()=>resume(f,true)
+  const forget=el('button',item,'Remove','forget')
+  forget.title='Forget this folder and its Orbit cache. Files are untouched.'
+  forget.onclick=()=>remove(f)
+  if(f.family==='Codex'){
+   const label=f.archive=el('label',info,'')
+   label.hidden=true
+   const toggle=el('input',label,'')
+   toggle.type='checkbox';toggle.checked=f.archives
+   f.archiveLabel=el('span',label,'')
+   toggle.onchange=()=>{
+    f.archives=toggle.checked
+    if(f.archives)note('History is indexed locally. Large archives can take several minutes. Choose All time to see older events.')
+    else note('')
+    save(f)
+    if(!f.archives)onLogs(f,[],false,true)
+    if(f.worker)start(f)
+   }
+  }
+ }
+ async function add(family){
+  note('')
+  try{
+   const handle=await showDirectoryPicker({id:'orbit-'+family.toLowerCase(),mode:'read'})
+   for(const f of folders.values()){
+    if(f.family!==family)continue
+    if(await f.handle.isSameEntry(handle)){
+     f.handle=handle;save(f)
+     if(!f.worker)start(f)
+     else note('This folder is already connected.')
+     return
+    }
+    if(await f.handle.resolve(handle).catch(()=>null)||await handle.resolve(f.handle).catch(()=>null)){
+     note('This folder overlaps an existing source. Remove the old source first.')
+     return
+    }
+   }
+   const f={handle,family,id:crypto.randomUUID(),archives:false}
+   register(f);save(f);start(f)
+  }catch(e){if(e.name!=='AbortError')note('Could not open that folder. Allow read access and try again.')}
+ }
+ $('manage').onclick=()=>modal.showModal()
+ $('closeSources').onclick=()=>modal.close()
+ modal.addEventListener('click',e=>{if(e.target===modal)modal.close()})
+ $('pickerHint').textContent=win?'Paste the folder path in the address bar.':/Mac/.test(navigator.platform)?
+  'Press ⇧ ⌘ G in the folder picker to enter a path.':'Press Ctrl+L in the folder picker to enter a path.'
+ for(const [family,title,path] of types){
+  const button=el('button',$('sourceChoices'),'','sourceChoice')
+  const dot=el('i',button,'','dot')
+  dot.style.color=palette[family]
+  el('strong',button,title)
+  el('code',button,win?'%USERPROFILE%\\'+path.replaceAll('/','\\'):'~/'+path)
+  el('span',button,'+ Add')
+  button.setAttribute('aria-label','Add '+title+' folder')
+  button.disabled=true
+  button.onclick=()=>add(family)
+ }
+ if(!window.showDirectoryPicker){
+  note('Use desktop Chrome or Edge on HTTPS or localhost to open a folder.')
+  return
+ }
+ try{
+  const q=indexedDB.open('orbit-folder',1)
+  q.onupgradeneeded=()=>q.result.createObjectStore('folders')
+  db=await request(q)
+  const store=db.transaction('folders').objectStore('folders')
+  const [keys,items]=await Promise.all([request(store.getAllKeys()),request(store.getAll())])
+  for(const [i,saved] of items.entries()){
+   const f={id:keys[i],...(saved.kind==='directory'?{handle:saved,family:'Codex',archives:false}:saved)}
+   if(!f.handle)continue
+   register(f);resume(f,false)
+  }
+ }catch{note('Folder access cannot be saved in this browser. You can still use this tab.')}
+ for(const button of $('sourceChoices').children)button.disabled=false
+ document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)for(const f of folders.values())f.worker?.postMessage({refresh:true})
+ })
+ summary()
+}
