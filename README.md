@@ -1,21 +1,30 @@
 # Agent Orbit
 
-Follow local agent activity and replay tool calls in desktop Chrome or Edge. No account, Python service, SSH or cloud storage required.
+Watch agent activity, inspect token use and replay past sessions. Serve `docs/` over HTTPS or localhost.
 
-Under **Local sources**, drop a log folder onto its agent to skip the picker. If you drop or select `.codex`, `.claude` or `.gemini`, Orbit opens only the corresponding log subfolder shown below.
+## Private feed
 
-Alternatively, choose **+ Add**. On first use it copies the default path. Press Shift–Command–G on macOS or Ctrl+L on Windows, paste the path and confirm read access. For a saved source, Orbit asks the browser to start in the last selected log folder without changing your clipboard.
+Sign in with the authorized Google account. **Live** starts with the last six hours. Recent views load up to 200 batches. Choose **All time** and **Replay** for full history. **Cloud → Sign out** clears the view.
 
-| Source | Folder | Logs |
-| --- | --- | --- |
-| Codex | `~/.codex/sessions` | Rollout JSONL, optional Zstandard archives |
-| Claude Code | `~/.claude/projects` | JSONL |
-| Gemini CLI | `~/.gemini/tmp` | Chat JSONL and JSON |
+The collector runs on the computer with the logs. It uploads timestamps, tool categories, supported tool names, token counts and pseudonymous session, project and object identifiers. It omits prompts, replies, commands, paths and original filenames. Deleting a local file leaves previously synced history in Firestore.
 
-Use **Sources** to add, resume or remove folders. **Include compressed history** indexes older Codex files in the background. Large archives can take minutes. Select **All time** and **Replay** for history. Add `~/.codex/archived_sessions` separately if needed.
+### Set up your own feed
 
-The browser caches derived events and folder handles in IndexedDB. No logs are uploaded. **Remove** forgets a folder and its cache without deleting files. The browser may ask for access again. Keep the tab open for live updates. The next visit checks for missed changes to retained logs.
+1. Create a Firebase project with Firestore in production mode. Enable Google and Anonymous sign-in, authorize the dashboard domain and replace `docs/firebase-config.json` with your public web app configuration.
+2. With Node.js 24.4 or newer, run `node sync/cli.mjs preview --archives` to check counts locally. Run `node sync/cli.mjs enroll` to register this device.
+3. Save the viewer's Google email in `~/.agent-orbit/<projectId>/viewer.txt`. Run `node sync/cli.mjs rules` and publish the generated rules from that private directory in Firestore. Keep device credentials and generated rules out of Git.
+4. Run `node sync/cli.mjs watch` for continuous sync or `node sync/cli.mjs once` for one pass. On macOS, `node sync/login-agent.mjs start` installs or updates a background copy that starts at login. Use `status` or `stop` to check or disable it.
 
-Token counts depend on recorded usage. Purposes are inferred. Gemini CLI support excludes Antigravity databases.
+Live scans run about every five seconds and compressed history scans every 15 minutes. Initial sync, network outages and Firebase quotas can delay updates.
 
-Serve `docs/` over HTTPS or localhost. The legacy Python collector is optional. The bundled [fzstd](docs/vendor/fzstd-LICENSE.txt) decoder provides offline Zstandard support.
+## Local folders
+
+Choose **Use local folders** or open `?local` in desktop Chrome or Edge. Drop a folder onto its source or choose **+ Add**. Orbit reads logs in the browser and stores handles and derived events in IndexedDB. Keep the tab open for updates. **Remove** clears the local cache for a folder.
+
+| Agent | Log folders |
+| --- | --- |
+| Codex | `~/.codex/sessions`, `~/.codex/archived_sessions` |
+| Claude Code | `~/.claude/projects` |
+| Gemini CLI | `~/.gemini/tmp` |
+
+Enable **Include compressed history** for older Codex logs in local mode. The browser uses [fzstd](docs/vendor/fzstd-LICENSE.txt) for Zstandard. Purposes are inferred and token counts depend on recorded usage.

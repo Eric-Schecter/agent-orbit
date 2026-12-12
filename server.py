@@ -257,7 +257,10 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path=='/':
             body=(ROOT/'docs'/'index.html').read_bytes()
             mime='text/html'
-        elif url.path in ('/network.js','/codex-worker.js','/sources.js','/adapters.js','/zstd.js','/vendor/fzstd-0.1.1.js'):
+        elif url.path=='/firebase-config.json':
+            body=(ROOT/'docs'/'firebase-config.json').read_bytes()
+            mime='application/json'
+        elif url.path in ('/network.js','/cloud.mjs','/codex-worker.js','/sources.js','/adapters.js','/zstd.js','/vendor/fzstd-0.1.1.js'):
             body=(ROOT/'docs'/url.path[1:]).read_bytes()
             mime='application/javascript'
         elif url.path in ('/network','/windows'):
@@ -300,5 +303,5 @@ if __name__=='__main__':
     if SSH_HOST:
         threading.Thread(target=peer.watch,args=(SSH_HOST,),daemon=True).start()
     threading.Thread(target=refresh,daemon=True).start()
-    if '--open' in sys.argv: webbrowser.open('http://127.0.0.1:8765')
+    if '--open' in sys.argv: webbrowser.open('http://127.0.0.1:8765/?local')
     server.serve_forever()

@@ -81,18 +81,18 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 #sourceDialog{color:inherit;background:#0d1726;border:1px solid #31445b;border-radius:16px;
  width:min(580px,95vw);padding:0;box-shadow:0 22px 100px #02060c99}
 #sourceDialog::backdrop{background:#030810ae;backdrop-filter:blur(5px)}
-#sourceDialog #sourcePanel{padding:26px}
-#sourcePanel{position:relative;line-height:1.5}
-#sourcePanel h2{font-size:24px;letter-spacing:-.6px;margin:0}
-.welcome #sourcePanel h2{font-size:clamp(28px,4vw,38px);letter-spacing:-1.2px}
-#sourcePanel p{color:#a6b8d1;font-size:14px;margin:6px 0 22px}
+#sourceDialog :is(#sourcePanel,#cloudPanel){padding:26px}
+:is(#sourcePanel,#cloudPanel){position:relative;line-height:1.5}
+:is(#sourcePanel,#cloudPanel) h2{font-size:24px;letter-spacing:-.6px;margin:0}
+.welcome :is(#sourcePanel,#cloudPanel) h2{font-size:clamp(28px,4vw,38px);letter-spacing:-1.2px}
+:is(#sourcePanel,#cloudPanel) p{color:#a6b8d1;font-size:14px;margin:6px 0 22px}
 #sourcePanel #pickerHint{font-size:12px;color:#93a2bb;margin:14px 0 0}
 #sourcePanel #notice{color:#f2c683;font-size:13px;margin:10px 0 0}
 #manualPath{margin-top:14px}
 #manualHint{display:block;color:#f2c683;font-size:13px;margin-bottom:8px}
 #folderPath{flex:1;min-width:0;background:#0b1522;color:#cfe7ff;border:1px solid #40546e;border-radius:7px;padding:9px;font:12px ui-monospace,monospace}
 #openManual{font-size:13px;color:#8ad9ff}
-#closeSources{position:absolute;top:22px;right:20px;font-size:21px;color:#b0c4de;background:none;border:0}
+#closeSources,#closeCloud{position:absolute;top:22px;right:20px;font-size:21px;color:#b0c4de;background:none;border:0}
 .sourceChoice{display:grid;align-items:center;grid-template-columns:10px 1fr 2fr auto;gap:14px;
  width:100%;border:0;border-radius:0;border-top:1px solid #91baf122;background:none;padding:18px 6px;text-align:left}
 .sourceChoice:last-child{border-bottom:1px solid #91baf122}
@@ -114,21 +114,39 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 @media(max-width:600px){
  .sourceChoice{grid-template-columns:9px 1fr auto;gap:5px 12px;padding:13px 4px}
  .sourceChoice code{grid-area:2/2/3/4}
- #sourceDialog #sourcePanel{padding:18px}
- #closeSources{top:14px;right:8px}
+ #sourceDialog :is(#sourcePanel,#cloudPanel){padding:18px}
+ #closeSources,#closeCloud{top:14px;right:8px}
  .savedFolder{flex-wrap:wrap}
  .savedFolder>div{width:100%}
 }
+.welcome #closeCloud{display:none}
+#cloudActions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#cloudPanel p{max-width:92%}
+#cloudSignIn{background:#83d6ff;color:#0a1c2a;border-color:transparent;font-weight:550}
+#cloudLocal,#cloudMode{font-size:13px;color:var(--blue);text-underline-offset:3px}
+#cloudMode:not([hidden]){display:inline-block;margin-top:16px}
 </style>
 <body class="welcome">
 <header>
 <div class="brand"><svg width="33" height="33" viewBox="0 0 36 36" fill="none" stroke="#7ed7ff" stroke-width="1.6"><circle cx="18" cy="18" r="12"/><ellipse cx="18" cy="18" rx="17" ry="6" transform="rotate(-36 18 18)"/><circle cx="28" cy="10" r="3" fill="#a6e5ff"/><circle cx="18" cy="18" r="3" fill="#7ed7ff"/></svg>Orbit <small>Agent Monitor</small></div>
 <nav><button id="history">Replay</button><button id="live" class="on">Live</button></nav>
 <div class="controls"><button id="play" aria-label="Play or pause">Ⅱ</button><select id="speed" aria-label="Playback speed"><option>1×</option><option selected>4×</option><option>16×</option><option>64×</option><option>256×</option></select><button id="skip">Next ›</button><button id="tokenMode" aria-pressed="false" title="Switch between event counts and token usage">Events ⇄</button><small id="date"></small><span id="clock"></span></div>
-<button id="manage" class="connect">Sources</button><div id="health">Local only</div>
+<button id="manage" class="connect">Sources</button><div id="health">Loading…</div>
 </header>
 <div id="landing">
- <section id="sourcePanel">
+ <section id="cloudPanel" hidden>
+  <button id="closeCloud" aria-label="Close cloud settings">×</button>
+  <h2 id="cloudTitle">Private activity</h2>
+  <p id="cloudStatus" role="status">Connecting to Firebase…</p>
+  <div id="cloudActions">
+   <button id="cloudSignIn" hidden>Sign in with Google</button>
+   <button id="cloudHistory" hidden>Load all history</button>
+   <button id="cloudRetry" hidden>Retry</button>
+   <button id="cloudSignOut" hidden>Sign out</button>
+   <a id="cloudLocal" href="?local">Use local folders</a>
+  </div>
+ </section>
+ <section id="sourcePanel" hidden>
   <button id="closeSources" aria-label="Close sources">×</button>
   <h2 id="sourceTitle">Local sources</h2>
   <p>Drop a folder on its agent or choose + Add. Your logs stay on this device.</p>
@@ -140,6 +158,7 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
    <div class="row"><input id="folderPath" readonly spellcheck="false"><button id="openManual">Open folder</button></div>
   </div>
   <p id="notice" role="status"></p>
+  <a id="cloudMode" href="?" hidden>Open private activity</a>
  </section>
 </div>
 <dialog id="sourceDialog" aria-labelledby="sourceTitle"></dialog>
@@ -266,6 +285,6 @@ clearLegacyRoute()
 window.addEventListener('hashchange',clearLegacyRoute)
 </script>
 <script src="./sources.js?v=local4"></script>
-<script src="./network.js?v=local2"></script>
+<script src="./network.js?v=cloud2"></script>
 </body>
 </html>

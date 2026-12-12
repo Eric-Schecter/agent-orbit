@@ -584,13 +584,14 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
    const existing=logs.get(key)
    existing.rows.length=s.from
    for(const row of s.rows)existing.rows.push(row)
-  }else if(s)logs.set(key,{...s,family:folder.family,folder:folder.id})
+  }else if(s)logs.set(key,{...s,family:folder.family||s.family,folder:folder.id})
   else logs.delete(key)
  }
  const aliases=new Map(),seen=new Set(),events=[]
  agents=Object.create(null)
  for(const s of logs.values()){
-  agents[s.id]=[s.family,s.project,s.parent||s.id,s.role||'','Local']
+  const cloud=s.folder==='cloud'
+  agents[s.id]=[s.family,s.project,s.parent||s.id,cloud?s.role?.slice(0,8):s.role||'',cloud?'Cloud':'Local']
   if(s.parent&&s.role)aliases.set(s.parent+'/'+s.role,s.id)
  }
  // Some Codex forks repeat earlier parent calls. Keep a single copy and retain
@@ -617,7 +618,7 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
   select()
   return
  }
- if(initialRange&&state.live&&all.at(-1)[0]<Date.now()-state.window){
+ if(folder.id!=='cloud'&&initialRange&&state.live&&all.at(-1)[0]<Date.now()-state.window){
   range.value='0';state.window=0
  }
  initialRange=false
@@ -625,8 +626,11 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
   select()
   return
  }
- const active=preview
- rebuild()
+ // The first snapshot replaces the old time range asynchronously. In Replay,
+ // start at the first event in the newly loaded range, then retain the playhead.
+ const replaced=folder.id==='cloud'&&remove
+ const active=!replaced&&preview
+ rebuild(replaced)
  if(active){
   const event=rows.find(r=>r[0]===active.event[0]&&r[1]===active.event[1]&&r[9]===active.event[9])
   if(event)preview={...active,event,limit:Math.min(active.limit,rows.length)}
@@ -1219,5 +1223,30 @@ function frame(t){
  requestAnimationFrame(frame)
 }
 $('legend').style.display='none'
-mountSources(onLogs)
+async function boot(){
+ const hosted=location.protocol==='https:'||['localhost','127.0.0.1','[::1]'].includes(location.hostname)
+ if(!hosted||new URLSearchParams(location.search).has('local')){
+  $('health').textContent='Local only'
+  $('cloudMode').hidden=!hosted
+  $('sourcePanel').hidden=false
+  return mountSources(onLogs)
+ }
+ // Saved folder permissions can reveal local filenames without another prompt.
+ // Never open them implicitly when a cloud page fails to load.
+ $('cloudPanel').hidden=false
+ try{
+  const response=await fetch('./firebase-config.json',{cache:'no-store',signal:AbortSignal.timeout(5000)})
+  const config=response.ok?await response.json():null
+  if(!config?.projectId||!config.apiKey||!config.appId||config.authDomain!==config.projectId+'.firebaseapp.com')
+   throw Error('Missing cloud configuration')
+  const {mountCloud}=await import('./cloud.mjs?v=1')
+  await mountCloud(config,{range,onLogs,size:()=>all.length})
+ }catch{
+  $('health').textContent='Cloud unavailable'
+  $('cloudStatus').textContent='Could not load the private feed. Try again or open local folders.'
+  $('cloudRetry').hidden=false
+  $('cloudRetry').onclick=()=>location.reload()
+ }
+}
+boot()
 requestAnimationFrame(frame)
