@@ -25,12 +25,14 @@ classes.toggle=(name,on)=>on?classes.add(name):classes.delete(name)
 let range,allTime,graphWindow,rows
 function choose(hours){range.value=String(hours);range.dispatchEvent(new Event('change'))}
 
-let authChanged,guest,privateQuery,subscriptions
+let authChanged,guest,privateQuery,indexQuery,lastFolder,subscriptions
 const client={
  api:{
   orderBy:k=>k,where:(...args)=>args,limit:n=>n,query:(...args)=>args,collection:(_,name)=>name,
   onSnapshot(query,options,publish,fail){
-   const record=privateQuery={query,publish,fail}
+   const record={query,publish,fail}
+   if(query[1]?.[1]==='==')indexQuery=record
+   else privateQuery=record
    return ()=>record.stopped=true
   }
  },
@@ -43,7 +45,8 @@ const client={
   return stop
  }
 }
-const [item]=pack({family:'Codex',id:'id',rows:[[Date.now(),'id','tool','','read_file',[],'Read','',null,'call']]},'x'.repeat(32))
+const device='a'.repeat(24)
+const [item]=pack({family:'Codex',id:'id',rows:[[Date.now(),'id','tool','','read_file',[],'Read','',null,'call']]},'x'.repeat(32),device,'Mac')
 const doc={id:item.id,data:()=>item}
 const snapshot={docs:[doc],size:1,metadata:{fromCache:false}}
 const guestData={updates:[['public',{}]],first:true}
@@ -62,12 +65,18 @@ function mount(ownerMode){
  range.addEventListener('change',range.onchange)
  rows=[]
  subscriptions=0
- authChanged=guest=privateQuery=undefined
+ authChanged=guest=privateQuery=indexQuery=lastFolder=undefined
  return mountCloud({},{
   ownerMode,range,size:()=>rows.length,
   onLogs(folder,updates,remove){
+   lastFolder=folder
    if(remove)rows=[]
-   for(const [key] of updates)rows.push([folder.guest,key])
+   for(const [key,s] of updates){
+    assert.equal(folder.owner,!folder.guest)
+    assert.equal(s.deviceId,folder.guest?undefined:device)
+    assert.equal(s.devicePlatform,folder.guest?undefined:'Mac')
+    rows.push([folder.guest,key])
+   }
   }
  },async(_,requested)=>{
   assert.equal(requested,Boolean(ownerMode))
@@ -142,9 +151,11 @@ assert.equal(privateQuery,undefined)
 authChanged({uid:'other'})
 assert.equal(privateQuery.query[0],'orbitBatches')
 privateQuery.publish({...snapshot,metadata:{fromCache:true}})
+assert.equal(indexQuery,undefined)
 assert.equal(allTime.parentElement,null)
 assert.deepEqual(rows,[])
 privateQuery.fail({code:'permission-denied'})
+assert.equal(indexQuery,undefined)
 assert(privateQuery.stopped)
 assert.equal(subscriptions,1)
 guest.publish(guestData)
@@ -162,18 +173,34 @@ assert.deepEqual(rows,[])
 // A verified viewer can replay the entire history. Revoking access removes it.
 authChanged({uid:'owner'})
 privateQuery.publish(snapshot)
+const directory=indexQuery
+assert.deepEqual(directory.query,['orbitBatches',['toMs','==',0]])
+const id=JSON.parse(item.payload).id
+const indexSnapshot={docs:[{data:()=>({fromMs:0,toMs:0,payload:JSON.stringify({
+ type:'devices-v1',deviceId:device,devicePlatform:'Mac',sessions:[id]
+})})}],metadata:{fromCache:false}}
+directory.publish({...indexSnapshot,metadata:{fromCache:true}})
+assert.equal(lastFolder.devices,undefined)
+directory.publish(indexSnapshot)
+assert.equal(lastFolder.devices.get(id),device)
+assert.equal(lastFolder.platforms.get(device),'Mac')
+assert.deepEqual(rows,[[false,item.id]])
 assert.equal(allTime.parentElement,range)
 assert(!classes.has('guest'))
 choose(168)
 assert.equal(privateQuery.query.length,3) // No recent-batch cap for the 7-day view.
 privateQuery.publish(snapshot)
 choose(0)
-assert.deepEqual(privateQuery.query,['orbitBatches','toMs'])
+assert.deepEqual(privateQuery.query,['orbitBatches','toMs',['toMs','>',0]])
+assert.equal(indexQuery,directory)
 privateQuery.publish(snapshot)
 assert.deepEqual(rows,[[false,item.id]])
 const oldOwner=privateQuery
 await el('cloudSignOut').onclick()
 assert(oldOwner.stopped)
+assert(directory.stopped)
+directory.publish(indexSnapshot)
+assert.equal(lastFolder.devices,undefined)
 assert.equal(graphWindow,'6')
 assert.equal(allTime.parentElement,null)
 assert.deepEqual(rows,[])

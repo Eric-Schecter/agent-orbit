@@ -52,7 +52,6 @@ $('clock').after(range)
 const device=document.createElement('select')
 device.id='device';device.setAttribute('aria-label','Device')
 device.hidden=true
-range.after(device)
 $('filter').replaceChildren();option($('filter'),'','All events')
 option($('filter'),'scripts','Script details')
 for(const [k,v] of Object.entries(kinds))option($('filter'),k,v)
@@ -669,9 +668,9 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
  }
  const resolve=sessionTargets(logs.values()),seen=new Set(),events=[]
  agents=Object.create(null)
- const sources=sessionDevices(logs.values(),folder.devices)
- if(!logs.size||folder.id!=='cloud')state.device=''
- state.device=deviceMenu.update(sources,state.device,folder.localDevice,devicePlatforms(logs.values(),folder.platforms))
+ const {sources,selected}=deviceMenu.update(folder,logs,state.device)
+ state.device=selected
+ if(!device.hidden&&!device.isConnected)range.after(device)
  for(const s of logs.values()){
   const cloud=s.folder==='cloud'
   const source=cloud?device.hidden?'Cloud':sources.get(s.id):'Local'
@@ -744,9 +743,8 @@ function feed(){
   if(b)row.title=name(a)+' → '+name(b)
   el('time',row,clock(t)).title=date(t)
   const action=(purposeMode||guestView)&&!b&&rows[i][6]!=='Collaboration'?rows[i][6]:kinds[k]
-  const source=deviceMenu.title(agents[a][4])
-  const detail=guestView?[device.hidden?'':source,action,files.length?files.length+(files.length===1?' object':' objects'):'']:
-   [source,agents[a][1],action,rows[i][7]||toolName(v),files.map(f=>f.label||f).join(', ')]
+  const detail=guestView?[action,files.length?files.length+(files.length===1?' object':' objects'):'']:
+   [device.hidden?agents[a][4]:deviceMenu.title(agents[a][4]),agents[a][1],action,rows[i][7]||toolName(v),files.map(f=>f.label||f).join(', ')]
   const info=el('small',row,detail.filter(Boolean).join(' · '))
   const model=rows[i][10]
   if(model){
@@ -1464,7 +1462,7 @@ async function boot(){
  try{
   const [response,{mountCloud}]=await Promise.all([
    fetch('./firebase-config.json',{cache:'no-store',signal:AbortSignal.timeout(5000)}),
-   import('./cloud.mjs?v=9')
+   import('./cloud.mjs?v=10')
   ])
   const config=response.ok?await response.json():null
   if(!config?.projectId||!config.apiKey||!config.appId||config.authDomain!==config.projectId+'.firebaseapp.com')

@@ -14,7 +14,7 @@ async function manifest(file){
 
 // Rebuild the in-memory hour index once after startup. The disk manifest
 // contains only confirmed document digests and timestamps, never payloads.
-export function publicSync({dir,secret,commit,retire,includeModels=false,includeDevices=false}){
+export function publicSync({dir,secret,commit,retire,includeModels=false}){
  const cache=join(dir,'sources-v1'),file=join(dir,'public-sent-v2.json')
  const oldFile=join(dir,'public-sent-v1.json')
  const dirty=new Set(),revisit=new Map(),sources=new Map(),hours=new Map()
@@ -38,7 +38,7 @@ export function publicSync({dir,secret,commit,retire,includeModels=false,include
   else revisit.set(key,next)
   const before=sources.get(key)||new Map(),after=new Map()
   if(recent){
-   for(const b of packPublic({...session,key},secret,now,includeModels,includeDevices)){
+   for(const b of packPublic(session,secret,now,includeModels)){
     const hour=Math.floor(b.fromMs/hourMs)
     if(!after.has(hour))after.set(hour,[])
     after.get(hour).push(b)

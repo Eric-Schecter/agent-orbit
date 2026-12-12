@@ -33,7 +33,7 @@ if(task==='status'){
   await stat(join(dir,'device.json'))
   await mkdir(launchers,{recursive:true})
   for(const sub of ['sync','docs/vendor'])await mkdir(join(app,sub),{mode:0o700,recursive:true})
-  for(const file of ['sync/cli.mjs','sync/reader.mjs','sync/portable-zstd.mjs','sync/extra-turns.mjs','sync/extra-sources.mjs','sync/opencode.mjs','sync/codebuddy.mjs','sync/harness.mjs','sync/pack.mjs','sync/public-pack.mjs','sync/public-pages.mjs','sync/public-sync.mjs','sync/firestore.mjs','sync/windows.mjs','sync/device-id.mjs','docs/codex-worker.js','docs/model-ids.mjs','docs/adapters.js','docs/firebase-config.json','docs/vendor/fzstd-0.1.1.js','docs/vendor/fzstd-LICENSE.txt'])
+  for(const file of ['sync/cli.mjs','sync/reader.mjs','sync/portable-zstd.mjs','sync/extra-turns.mjs','sync/extra-sources.mjs','sync/opencode.mjs','sync/codebuddy.mjs','sync/harness.mjs','sync/pack.mjs','sync/public-pack.mjs','sync/public-pages.mjs','sync/public-sync.mjs','sync/firestore.mjs','sync/windows.mjs','sync/device-id.mjs','sync/private-index.mjs','docs/codex-worker.js','docs/model-ids.mjs','docs/adapters.js','docs/firebase-config.json','docs/vendor/fzstd-0.1.1.js','docs/vendor/fzstd-LICENSE.txt'])
    await copyFile(new URL('../'+file,import.meta.url),join(app,file))
   const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   // Keep working across Homebrew upgrades, without switching Node installations.
@@ -44,7 +44,6 @@ if(task==='status'){
   const args=[node,join(app,'sync/cli.mjs'),'watch']
   if(process.argv.includes('--public'))args.push('--public')
   if(process.argv.includes('--public-models'))args.push('--public-models')
-  if(process.argv.includes('--public-devices'))args.push('--public-devices')
   if(host)args.push('--windows',host)
   const xml=`<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

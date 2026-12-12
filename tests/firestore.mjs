@@ -65,6 +65,15 @@ if(process.env.ORBIT_EMULATOR==='1'){
   'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})
  },body:body&&JSON.stringify(body)})
  const denied=async request=>assert.ok([401,403].includes((await request).status))
+ const index={id:'d'.repeat(64),fromMs:0,toMs:0,payload:JSON.stringify({
+  type:'devices-v1',deviceId:'e'.repeat(24),devicePlatform:'Mac',sessions:[JSON.parse(batch[0].payload).id]
+ })}
+ await write(writer,[index])
+ const directory=token=>call('POST',':runQuery',token,{structuredQuery:{from:[{collectionId:'orbitBatches'}],
+  where:{fieldFilter:{field:{fieldPath:'toMs'},op:'EQUAL',value:{integerValue:'0'}}}}})
+ for(const who of [undefined,writer,other,unverified,wrongProvider])await denied(directory(who))
+ const privateDocs=await (await directory(owner)).json()
+ assert.deepEqual(privateDocs.map(d=>d.document.fields.payload.stringValue),[index.payload])
  const now=Date.now(),cutoff=now-604800000
  const comparison=(op,ms)=>({fieldFilter:{field:{fieldPath:'fromMs'},op,value:{integerValue:String(ms)}}})
  const query=(collectionId,since,token,until)=>{

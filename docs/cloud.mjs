@@ -15,7 +15,7 @@ function validRow(r,id){
  return u===null||u&&validId(u.group)&&[u.total,u.input,u.output,u.cached,u.reasoning,u.shared].every(integer)
 }
 
-export function decodeBatch(doc){
+export function decodeBatch(doc,owner=false){
  const data=doc.data()
  if(!integer(data.fromMs)||!integer(data.toMs)||data.toMs<data.fromMs||typeof data.payload!=='string'||data.payload.length>204800)return null
  let s
@@ -25,11 +25,33 @@ export function decodeBatch(doc){
  if(!Array.isArray(s.rows)||!s.rows.length||s.rows.length>100||!s.rows.every(r=>validRow(r,s.id)&&r[0]>=data.fromMs&&r[0]<=data.toMs))return null
  restoreModels(s)
  const session={family:s.family,id:s.id,role:s.role,parent:s.parent,project:s.project,rows:s.rows}
- if(validId(s.deviceId)){
+ // Legacy public pages may still carry device tags. Only the authorized
+ // private subscription opts in to decoding device metadata.
+ if(owner===true&&s.project!=='Public'&&validId(s.deviceId)){
   session.deviceId=s.deviceId
   if(['Mac','Win','Linux'].includes(s.devicePlatform))session.devicePlatform=s.devicePlatform
  }
  return session
+}
+
+// Legacy session aliases are private. They never enter the event stream or
+// affect the playback window, the recent batch limit, or usage totals.
+export function readDeviceIndex(docs){
+ const devices=new Map(),platforms=new Map()
+ for(const doc of docs){
+  const {fromMs,toMs,payload}=doc.data()
+  if(fromMs!==0||toMs!==0||typeof payload!=='string'||payload.length>204800)continue
+  let index
+  try{index=JSON.parse(payload)}catch{continue}
+  if(index?.type!=='devices-v1'||!validId(index.deviceId)||!Array.isArray(index.sessions)||
+     index.sessions.length>6000||!index.sessions.every(validId))continue
+  const {deviceId:id,devicePlatform:os}=index
+  if(['Mac','Win','Linux'].includes(os)){
+   platforms.set(id,platforms.has(id)&&platforms.get(id)!==os?'':os)
+  }
+  for(const s of index.sessions)devices.set(s,devices.has(s)&&devices.get(s)!==id?null:id)
+ }
+ return {devices,platforms}
 }
 
 // Replace by document ID, since a tail batch can gain events or usage after arrival.
@@ -37,7 +59,7 @@ export function decodeBatch(doc){
 export function subscribe(api,db,windowMs,update,failed){
  const filters=[api.orderBy('toMs','desc')]
  const capped=windowMs>0&&windowMs<week
- if(windowMs)filters.push(api.where('toMs','>=',Date.now()-windowMs))
+ filters.push(windowMs?api.where('toMs','>=',Date.now()-windowMs):api.where('toMs','>',0))
  if(capped)filters.push(api.limit(recentLimit))
  const query=api.query(api.collection(db,'orbitBatches'),...filters)
  let active=true,first=true
@@ -48,7 +70,7 @@ export function subscribe(api,db,windowMs,update,failed){
   if(first&&snapshot.metadata.fromCache)return
   const changes=first?snapshot.docs.map(doc=>({doc,type:'added'})):snapshot.docChanges()
   const updates=changes.map(({doc,type})=>{
-   const session=type==='removed'?null:decodeBatch(doc)
+   const session=type==='removed'?null:decodeBatch(doc,true)
    if(type!=='removed'&&!session)invalid.add(doc.id)
    else invalid.delete(doc.id)
    return [doc.id,session]
@@ -79,6 +101,7 @@ export async function mountCloud(config,{range,onLogs,size,ownerMode=false},init
  const signIn=byId('cloudSignIn'),signOut=byId('cloudSignOut'),history=byId('cloudHistory'),retry=byId('cloudRetry')
  const notice=byId('cloudNotice'),allTime=range.querySelector('option[value="0"]')
  let unsubscribe,waiting,client,account,privateFeed=false,version=0
+ let ownerFolder,stopDevices
  byId('sourcePanel').hidden=true
  byId('cloudPublic').hidden=!ownerMode
  panel.hidden=false
@@ -125,8 +148,22 @@ export async function mountCloud(config,{range,onLogs,size,ownerMode=false},init
  }
  function clear(){
   stop()
+  stopDevices?.()
+  stopDevices=ownerFolder=undefined
   if(size())onLogs({id:'cloud'},[],true)
   access(false)
+ }
+ function watchDevices(){
+  const {api,db}=client
+  const folder=ownerFolder={id:'cloud',guest:false,owner:true}
+  const index=api.query(api.collection(db,'orbitBatches'),api.where('toMs','==',0))
+  stopDevices=api.onSnapshot(index,{includeMetadataChanges:true},snapshot=>{
+   if(ownerFolder!==folder||snapshot.metadata.fromCache)return
+   Object.assign(folder,readDeviceIndex(snapshot.docs))
+   if(size())onLogs(folder,[])
+  },error=>{
+   if(ownerFolder===folder)failed(error.code)
+  })
  }
  function failed(code){
   clear()
@@ -165,7 +202,8 @@ export async function mountCloud(config,{range,onLogs,size,ownerMode=false},init
     clearTimeout(waiting)
     retry.hidden=true
     if(first)access(!guest)
-    if(first||updates.length)onLogs({id:'cloud',guest},updates,first)
+    if(first&&!guest&&!ownerFolder)watchDevices()
+    if(first||updates.length)onLogs(guest?{id:'cloud',guest:true,owner:false}:ownerFolder,updates,first)
     history.hidden=guest?ms>=week:!ms||Boolean(size()&&!limited)
     const detail=invalid?invalid+' unreadable batches.':limited?'Showing the latest '+recentLimit+' batches. Choose All time for full history.':
       !size()?ms?'No events in this range. Waiting for activity…':'No events yet. Waiting for the collector…':

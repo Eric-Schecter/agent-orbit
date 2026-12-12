@@ -33,11 +33,9 @@ The collector checks live sessions every five seconds, publishes guest updates a
 
 Enroll each computer separately and authorize each collector in the same project's writer list. Keep existing writers when adding a device. Each installation has its own stable pseudonym, independent of its operating system. Copying enrollment credentials would merge identities.
 
-New private batches carry a device ID and a platform label. For visitors, use `--public --public-devices` on each updated collector. Enabling it refreshes the current public week and lets visitors group activity from the same device over time. Public and private IDs differ. Labels such as **Mac 1234** and **Win ABCD** include a short code. Computer names and OS versions stay private. **Device** is the fallback when the platform is unknown.
+Only the authorized owner sees **All devices** in the `?owner` dashboard. Use **Mac 1234** or **Win ABCD** to filter both the graph and event feed. Run `node sync/cli.mjs device-id` on an enrolled computer to match its private ID by prefix. A legacy relay has its own code. Guest uploads omit device IDs and platforms, including when an older launch command still passes `--public-devices`.
 
-Choose a code under **All devices** to filter the graph and event feed. Run `node sync/cli.mjs device-id` on an enrolled computer to match the public code by its prefix. A legacy relay has its own code.
-
-**Unassigned** groups sessions with missing or conflicting device IDs. To label older public events, update the original collector and restart it with `--public --public-devices`, keeping its identity and cache. Reload the dashboard after the collector refreshes the week. Older private batches stay unchanged until their data changes.
+New private events include device tags automatically. To label older sessions, keep the original collector identity and cache. Preview with `node sync/cli.mjs index-devices` on each machine. Add `--apply` to write an owner-only index from acknowledged session aliases without changing events or token counts. **Unassigned** covers missing or conflicting IDs.
 
 ### Additional automatic sources
 

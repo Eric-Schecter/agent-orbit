@@ -1,6 +1,5 @@
 import {createHmac} from 'node:crypto'
 import {pack} from './pack.mjs'
-import {deviceId,devicePlatform,sourceOf} from './device-id.mjs'
 import {addModel} from '../docs/model-ids.mjs'
 
 const hour=3600000
@@ -8,12 +7,10 @@ export const publicWindowMs=7*24*hour
 
 // Use a separate key for every public alias, including usage groups and call IDs.
 // Pack before slicing by time so expiration never renumbers the surviving calls.
-export function packPublic(session,secret,now=Date.now(),includeModels=false,includeDevices=false){
+export function packPublic(session,secret,now=Date.now(),includeModels=false){
  if(typeof secret!=='string'||secret.length<32)throw Error('A private device key is required')
  if(!Number.isSafeInteger(now)||now<0)throw Error('Invalid public snapshot time')
  const key=createHmac('sha256',secret).update('agent-orbit/public/v1').digest('hex')
- const source=includeDevices?sourceOf(session.key,session):undefined
- const device=source?{deviceId:deviceId(secret,'public',source),devicePlatform:devicePlatform(source)}:undefined
  const cutoff=now-publicWindowMs
  const result=[]
  for(const batch of pack(session,key)){
@@ -36,7 +33,7 @@ export function packPublic(session,secret,now=Date.now(),includeModels=false,inc
   for(const [bucket,part] of buckets){
    const times=part.rows.map(row=>row[0])
    const name=createHmac('sha256',key).update(batch.id+':'+bucket).digest('hex')
-   const payload=JSON.stringify({family,id,role,parent,project:'Public',...part,...device})
+   const payload=JSON.stringify({family,id,role,parent,project:'Public',...part})
    result.push({id:name,fromMs:Math.min(...times),toMs:Math.max(...times),payload})
   }
  }

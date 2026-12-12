@@ -36,13 +36,13 @@ async function preview(){
 
 async function main(){
  if(action==='preview')return preview()
- if(!['enroll','once','watch','rules','device-id'].includes(action))throw Error('Use preview, enroll, device-id, rules, once, or watch')
+ if(!['enroll','once','watch','rules','device-id','index-devices'].includes(action))throw Error('Use preview, enroll, device-id, index-devices, rules, once, or watch')
  checkConfig(config)
  if(action==='device-id'){
   // Inspect an existing installation without enrollment, token refresh or writes.
   const {project,secret}=JSON.parse(await readFile(join(dir,'device.json'),'utf8'))
   if(project!==config.projectId)throw Error('Device project mismatch')
-  console.log(deviceId(secret,'public'))
+  console.log(deviceId(secret))
   return
  }
  const auth=await device(config,dir,action==='enroll')
@@ -58,8 +58,14 @@ async function main(){
  }
  const commit=firestore(config.projectId,auth.token)
  const options={dir,secret:auth.secret,commit}
+ if(action==='index-devices'){
+  const {indexDevices}=await import('./private-index.mjs')
+  const apply=process.argv.includes('--apply')
+  console.log(await indexDevices({...options,commit:apply?commit:undefined}))
+  return
+ }
  const guests=process.argv.includes('--public')?
-  publicSync({...options,includeModels:process.argv.includes('--public-models'),includeDevices:process.argv.includes('--public-devices'),
+  publicSync({...options,includeModels:process.argv.includes('--public-models'),
    commit:publicStore(config.projectId,auth.token),retire:legacyPublicStore(config.projectId,auth.token)}):null
  async function loop(name,delay,run){
   let backoff=0

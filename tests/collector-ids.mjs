@@ -12,6 +12,8 @@ import {uploadSession} from '../sync/firestore.mjs'
 import {packPublic} from '../sync/public-pack.mjs'
 import {hourMs,hourPages} from '../sync/public-pages.mjs'
 import {publicSync} from '../sync/public-sync.mjs'
+import {indexDevices} from '../sync/private-index.mjs'
+import {readDeviceIndex,decodeBatch} from '../docs/cloud.mjs'
 
 const sha=v=>createHash('sha256').update(v).digest('hex')
 const secret=sha('collector one'),guest=deviceId(secret,'public'),owner=deviceId(secret)
@@ -67,7 +69,7 @@ await mkdir(install,{recursive:true})
 await writeFile(join(install,'device.json'),JSON.stringify({project:projectId,secret,uid:'fake',refresh:'private'}))
 const command=showId()
 assert.equal(command.status,0,command.stderr)
-assert.equal(command.stdout.trim(),guest)
+assert.equal(command.stdout.trim(),owner)
 assert.equal(command.stderr,'')
 await mkdir(receipts)
 const receipt=join(receipts,before[0].id)
@@ -88,31 +90,34 @@ assert.equal(await uploadSession(remote,options),1)
 assert.equal(read(sent[1]).deviceId,deviceId(secret,'private','relay'))
 assert.equal(read(sent[1]).devicePlatform,'Win')
 
+// An obsolete fifth argument cannot expose a device, even alongside models.
 const plain=packPublic(local,secret,now)
-for(const models of [false,true])for(const devices of [false,true]){
- const parts=packPublic(local,secret,now,models,devices)
+for(const models of [false,true]){
+ const parts=packPublic(local,secret,now,models,true)
+ assert.deepEqual(parts,packPublic(local,secret,now,models))
  for(const [i,b] of parts.entries()){
   assert.equal(b.id,plain[i].id)
   assert.deepEqual(read(b).rows,read(plain[i]).rows)
-  assert.equal(read(b).deviceId,devices?guest:undefined)
-  assert.equal(read(b).devicePlatform,devices?platform:undefined)
+  assert(!('deviceId' in read(b))&&!('devicePlatform' in read(b)))
   assert.equal(Boolean(read(b).models),models)
   for(const r of read(b).rows)assert.equal(r.length,10)
  }
 }
-const invalid={payload:JSON.stringify({...read(plain[0]),deviceId:owner})}
-assert.throws(()=>hourPages(Math.floor(now/hourMs),[invalid],secret))
+for(const extra of [{deviceId:owner},{deviceId:guest},{devicePlatform:'Win'},{deviceId:null}]){
+ const invalid={payload:JSON.stringify({...read(plain[0]),...extra})}
+ assert.throws(()=>hourPages(Math.floor(now/hourMs),[invalid],secret),/Device metadata is private/)
+}
 
-// Cached sources share an hourly page. Its filename, not any embedded field,
-// identifies legacy relayed activity. Enabling IDs must not renumber the rows.
+// A legacy configuration cannot add tags to either local or relayed sessions.
 await mkdir(cache)
 for(const s of [local,remote])await writeFile(join(cache,s.key),JSON.stringify({...s,key:local.key}))
 const pages=new Map()
-const run=includeDevices=>publicSync({dir,secret,includeDevices,commit:async entries=>{
+const run=(includeDevices,includeModels=false)=>publicSync({dir,secret,includeDevices,includeModels,commit:async entries=>{
  for(const b of entries){
   const text=gunzipSync(Buffer.from(b.payload.slice(3),'base64')).toString()
-  assert.doesNotMatch(text,/injected|private|Astra/)
-  assert(!text.includes(secret)&&!text.includes(owner))
+  assert.doesNotMatch(text,/injected|private|deviceId|devicePlatform/)
+  assert.equal(text.includes('Astra'),includeModels)
+  for(const id of [secret,owner,guest,relay,deviceId(secret,'private','relay')])assert(!text.includes(id))
   pages.set(b.id,JSON.parse(text))
  }
 }}).flush(now)
@@ -120,14 +125,45 @@ const frames=()=>[...pages.values()].flat()
 const rows=()=>frames().flatMap(f=>f.rows)
 assert.equal((await run(false)).writes,2)
 const original=rows()
-assert(frames().every(f=>!f.deviceId&&!f.devicePlatform))
-assert.equal((await run(true)).writes,2)
-assert.equal(pages.size,2)
-assert.deepEqual(rows(),original)
+const originalPages=[...pages.keys()]
 assert.equal((await run(true)).writes,0)
-for(const f of frames()){
- assert.equal(f.deviceId,f.id===read(plain[0]).id?guest:relay)
- assert.equal(f.devicePlatform,f.deviceId===guest?platform:'Win')
-}
+assert.equal((await run(true,true)).writes,2)
+assert.deepEqual([...pages.keys()],originalPages)
+assert.deepEqual(rows(),original)
+assert.equal((await run(false,true)).writes,0)
 assert.equal((await run(false)).writes,2)
-assert(frames().every(f=>!f.deviceId&&!f.devicePlatform))
+assert.deepEqual([...pages.keys()],originalPages)
+assert.deepEqual(rows(),original)
+
+// No event docs are touched to label old sessions, even after a usage edit.
+const prior=await readFile(receipt,'utf8')
+await writeFile(join(cache,local.key),JSON.stringify({...local,stamp:'local'}))
+await writeFile(join(cache,sha('no-receipt')),JSON.stringify({...local,id:'never-sent',stamp:'local'}))
+const summary={local:1,relay:1,skipped:1,documents:2,writes:0}
+assert.deepEqual(await indexDevices({dir,secret}),summary)
+const directory=[]
+const apply=()=>indexDevices({dir,secret,commit:async entries=>directory.push(...entries)})
+assert.deepEqual(await apply(),{...summary,writes:2})
+await apply()
+assert.deepEqual(directory.slice(0,2),directory.slice(2))
+assert.equal(await readFile(receipt,'utf8'),prior)
+for(const entry of directory){
+ assert.match(entry.id,/^[a-f0-9]{64}$/)
+ assert.equal(entry.toMs,0)
+ assert.equal(entry.fromMs,0)
+ assert(![...sent,...before].some(b=>b.id===entry.id))
+ assert.doesNotMatch(entry.payload,/private|injected|read_file|Astra|tokens|rows/)
+ assert(!entry.payload.includes(guest)&&!entry.payload.includes(secret))
+ assert.equal(decodeBatch({data:()=>entry},true),null)
+}
+const docs=directory.map(entry=>({data:()=>entry}))
+const index=readDeviceIndex(docs)
+assert.equal(index.devices.size,2)
+assert.equal(index.devices.get(read(before[0]).id),owner)
+assert.equal(index.devices.get(read(sent[1]).id),deviceId(secret,'private','relay'))
+assert.equal(index.platforms.get(owner),platform)
+assert.equal(index.platforms.get(deviceId(secret,'private','relay')),'Win')
+const alternate={...read(directory[0]),deviceId:sha('different').slice(0,24)}
+const edited=payload=>({data:()=>({...directory[0],payload})})
+assert.equal(readDeviceIndex([...docs,edited(JSON.stringify(alternate))]).devices.get(alternate.sessions[0]),null)
+assert.equal(readDeviceIndex([edited('bad json'),edited(JSON.stringify({...alternate,sessions:['x']}))]).devices.size,0)

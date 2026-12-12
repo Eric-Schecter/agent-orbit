@@ -46,9 +46,23 @@ function deviceCodes(ids,platforms=new Map()){
 function createDeviceMenu(menu,changed){
  let codes=new Map(),signature=''
  function title(id){
-  return id==='unassigned'?'Unassigned':codes.get(id)||id
+  if(menu.hidden)return ''
+  return id==='unassigned'?'Unassigned':codes.get(id)||''
  }
- function update(sources,current,here,platforms){
+ function update(folder,logs,current){
+  // Only a server-confirmed private snapshot grants this view. Ignore both
+  // legacy tags and local preview lookups for every other source.
+  if(folder.id!=='cloud'||folder.owner!==true||folder.guest!==false||!logs.size){
+   codes.clear()
+   signature=''
+   menu.hidden=true
+   menu.replaceChildren()
+   menu.remove()
+   return {sources:null,selected:''}
+  }
+  const sources=sessionDevices(logs.values(),folder.devices)
+  const platforms=devicePlatforms(logs.values(),folder.platforms)
+  const here=folder.localDevice
   const ids=new Set(sources.values())
   // A later tagged batch can resolve the last unknown session.
   if(current==='unassigned'&&(!ids.has(current)||![...ids].some(validDeviceId)))current=''
@@ -71,8 +85,8 @@ function createDeviceMenu(menu,changed){
    }
   }
   if(menu.value!==current)menu.value=current
-  return current
+  return {sources,selected:current}
  }
- menu.onchange=()=>changed(menu.value)
+ menu.onchange=()=>{if(!menu.hidden)changed(menu.value)}
  return {title,update}
 }
