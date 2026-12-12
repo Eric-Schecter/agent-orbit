@@ -4,14 +4,13 @@ import {gzipSync} from 'node:zlib'
 import {addModel} from '../docs/model-ids.mjs'
 
 export const hourMs=3600000
-const maxEncoded=200*1024,maxDecoded=1536*1024,tailRows=64
+const maxEncoded=200*1024,maxDecoded=1536*1024,tailRows=256
 const encode=text=>'gz:'+gzipSync(text,{level:6}).toString('base64')
 export const emptyPayload=encode('[]')
 
-// All sessions in the same UTC hour share a small rolling tail. Every 64
-// events, the previous tail joins the archive. A new call only changes one
-// small document, even in a very busy hour. Late edits can still amend it.
-export function hourPages(hour,fragments,secret,edgeMs=0){
+// A bounded rolling tail keeps live appends cheap. Once the UTC hour ends,
+// reuse its tail ID for the entire hour whenever it fits in one document.
+export function hourPages(hour,fragments,secret,edgeMs=0,closed=false){
  const events=[]
  for(const b of fragments){
   const session=JSON.parse(b.payload)
@@ -30,6 +29,7 @@ export function hourPages(hour,fragments,secret,edgeMs=0){
  const pages=[]
  function write(part,slot){
   const groups=[],last=new Map()
+  let objects=0
   for(const {row,session,label} of part){
    const {family,id,role,parent}=session
    let group=last.get(id)
@@ -43,9 +43,12 @@ export function hourPages(hour,fragments,secret,edgeMs=0){
    group.frame.rows.push(row)
    addModel(group.frame,label)
    group.objects+=row[5].length
+   objects+=row[5].length
   }
-  const json=JSON.stringify(groups)
-  const payload=json.length<=maxDecoded?encode(json):null
+  // Each redacted row and object is at least 64 bytes. Avoid allocating a
+  // huge JSON string just to discover that a busy hour needs splitting.
+  const json=(part.length+objects)*64<=maxDecoded?JSON.stringify(groups):null
+  const payload=json&&Buffer.byteLength(json)<=maxDecoded?encode(json):null
   if(!payload||payload.length>maxEncoded){
    if(part.length<2)throw Error('Oversized public event')
    const half=Math.floor(part.length/2)
@@ -62,7 +65,7 @@ export function hourPages(hour,fragments,secret,edgeMs=0){
   const split=events.findIndex(e=>e.row[0]>=edgeMs)
   write(events.splice(0,split),'edge')
  }
- const boundary=Math.floor((events.length-1)/tailRows)*tailRows
+ const boundary=closed?0:Math.floor((events.length-1)/tailRows)*tailRows
  for(let i=0;i<boundary;i+=1024)write(events.slice(i,Math.min(boundary,i+1024)),'archive'+i)
  write(events.slice(boundary),'tail')
  return pages

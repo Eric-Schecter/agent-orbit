@@ -1,5 +1,6 @@
 import {restoreModels} from './model-ids.mjs?v=2'
-import {subscribePublic} from './public-feed.mjs?v=2'
+import {subscribePublic} from './public-feed.mjs?v=3'
+import {guestCache} from './guest-cache.mjs?v=1'
 
 // The viewer is read-only. Only the local collector writes to Firestore.
 const sdkBase='https://www.gstatic.com/firebasejs/13.4.0/'
@@ -16,7 +17,9 @@ function validRow(r,id){
 }
 
 export function decodeBatch(doc,owner=false){
- const data=doc.data()
+ return decodeBatchData(doc.data(),owner)
+}
+function decodeBatchData(data,owner){
  if(!integer(data.fromMs)||!integer(data.toMs)||data.toMs<data.fromMs||typeof data.payload!=='string'||data.payload.length>204800)return null
  let s
  try{s=JSON.parse(data.payload)}catch{return null}
@@ -55,30 +58,74 @@ export function readDeviceIndex(docs){
 }
 
 // Replace by document ID, since a tail batch can gain events or usage after arrival.
-// Subscribe only to the selected range. All-time access requires an explicit user action.
+// Grow the live query only on demand. Its authorized batches stay in this
+// subscription's memory, so narrowing and returning need no additional reads.
 export function subscribe(api,db,windowMs,update,failed){
  const filters=[api.orderBy('toMs','desc')]
  const capped=windowMs>0&&windowMs<week
  filters.push(windowMs?api.where('toMs','>=',Date.now()-windowMs):api.where('toMs','>',0))
  if(capped)filters.push(api.limit(recentLimit))
  const query=api.query(api.collection(db,'orbitBatches'),...filters)
- let active=true,first=true
- const invalid=new Set()
- const stop=api.onSnapshot(query,{includeMetadataChanges:true},snapshot=>{
+ let active=true,ready=false,offline=false,interval=windowMs,shown=new Map(),stop
+ const batches=new Map()
+ function render(first){
+  const cutoff=interval?Date.now()-interval:1
+  const recent=interval>0&&interval<week
+  const matches=[]
+  for(const entry of batches.values())if(entry.toMs>=cutoff)matches.push(entry)
+  // Match Firestore's descending order, including its document ID tie-break.
+  if(recent&&matches.length>recentLimit){
+   matches.sort((a,b)=>b.toMs-a.toMs||(a.id<b.id?1:-1))
+   matches.length=recentLimit
+  }
+  const next=new Map(),updates=[]
+  let invalid=0
+  for(const entry of matches){
+   const {id,session}=entry
+   next.set(id,entry)
+   if(!session)invalid++
+   if(first||shown.get(id)!==entry)updates.push([id,session])
+  }
+  if(!first)for(const id of shown.keys())if(!next.has(id))updates.push([id,null])
+  shown=next
+  update({updates,first,offline,limited:recent&&shown.size===recentLimit,invalid})
+ }
+ function close(){
+  if(!active)return
+  active=false
+  batches.clear()
+  shown.clear()
+  stop?.()
+ }
+ close.covers=ms=>active&&(!windowMs||ms>0&&ms<=windowMs)
+ close.setWindow=ms=>{
+  if(!close.covers(ms))return
+  interval=ms
+  if(ready)render(true)
+ }
+ stop=api.onSnapshot(query,{includeMetadataChanges:true},snapshot=>{
   if(!active)return
   // Wait for server authorization before rendering cached data for a new listener.
-  if(first&&snapshot.metadata.fromCache)return
+  offline=snapshot.metadata.fromCache
+  if(!ready&&offline)return
+  const first=!ready
   const changes=first?snapshot.docs.map(doc=>({doc,type:'added'})):snapshot.docChanges()
-  const updates=changes.map(({doc,type})=>{
-   const session=type==='removed'?null:decodeBatch(doc,true)
-   if(type!=='removed'&&!session)invalid.add(doc.id)
-   else invalid.delete(doc.id)
-   return [doc.id,session]
-  })
-  update({updates,first,offline:snapshot.metadata.fromCache,limited:capped&&snapshot.size===recentLimit,invalid:invalid.size})
-  first=false
- },error=>{if(active)failed(error.code)})
- return ()=>{active=false;stop()}
+  for(const {doc,type} of changes){
+   if(type==='removed')batches.delete(doc.id)
+   else{
+    const data=doc.data()
+    batches.set(doc.id,{id:doc.id,toMs:data.toMs,session:decodeBatchData(data,true)})
+   }
+  }
+  ready=true
+  render(first)
+ },error=>{
+  if(!active)return
+  close()
+  failed(error.code)
+ })
+ if(!active)stop()
+ return close
 }
 
 async function connect(config,ownerMode){
@@ -86,7 +133,7 @@ async function connect(config,ownerMode){
  const sdk=name=>import(sdkBase+'firebase-'+name+'.js')
  const [appApi,api,authApi]=await Promise.all([sdk('app'),sdk('firestore'),ownerMode&&sdk('auth')])
  const app=appApi.initializeApp(config)
- const client={api,guestFeed:subscribePublic}
+ const client={api,guestFeed:(...args)=>subscribePublic(...args,guestCache(config.projectId))}
  if(!ownerMode)return {...client,db:api.getFirestore(app)}
  const auth=authApi.initializeAuth(app,{
   persistence:authApi.browserSessionPersistence,
@@ -111,6 +158,7 @@ export async function mountCloud(config,{range,onLogs,size,ownerMode=false},init
  dialog.onclick=e=>{if(e.target===dialog)dialog.close()}
  function status(text,detail,loading=false){
   byId('health').textContent=text
+  byId('live').textContent=text==='Cached'?'Latest':'Live'
   byId('cloudStatus').textContent=detail
   const empty=!size()
   const connecting=loading&&empty&&!ownerMode
@@ -174,13 +222,17 @@ export async function mountCloud(config,{range,onLogs,size,ownerMode=false},init
    return
   }
   retry.hidden=false
+  if(code==='resource-exhausted'){
+   status('Read limit reached','The cloud read limit has been reached. Try again later or use local folders.')
+   return
+  }
   status('Cloud unavailable','Could not load events. Check your connection or try again later.')
  }
  function watch(event){
   if(ownerMode&&!account)return
-  // Guest range changes retain one listener. An explicit retry, sign-out or
-  // account change always discards the previous subscription and its cache.
-  const move=event?.type==='change'&&!privateFeed&&unsubscribe?.setWindow
+  // An explicit retry, sign-out or account change discards the entire cache.
+  const ms=Number(range.value)*3600000
+  const move=event?.type==='change'&&(!privateFeed||unsubscribe?.covers?.(ms))&&unsubscribe?.setWindow
   if(move){
    clearTimeout(waiting)
    history.hidden=retry.hidden=true
@@ -188,7 +240,6 @@ export async function mountCloud(config,{range,onLogs,size,ownerMode=false},init
   const id=version,guest=!privateFeed
   const {api,db,guestFeed}=client
   const listen=guest?guestFeed:subscribe
-  const ms=Number(range.value)*3600000
   status('Loading…',guest?'Loading public activity…':ms?'Checking private access…':'Loading full history…',true)
   waiting=setTimeout(()=>{
    retry.hidden=false
@@ -196,7 +247,7 @@ export async function mountCloud(config,{range,onLogs,size,ownerMode=false},init
   },12000)
   try{
    if(move)return move(ms)
-   const cancel=listen(api,db,ms,({updates,first,offline,limited,invalid})=>{
+   const cancel=listen(api,db,ms,({updates,first,offline,limited,invalid,cachedAt,partial,reason})=>{
     if(id!==version)return
     const ms=Number(range.value)*3600000
     clearTimeout(waiting)
@@ -205,6 +256,14 @@ export async function mountCloud(config,{range,onLogs,size,ownerMode=false},init
     if(first&&!guest&&!ownerFolder)watchDevices()
     if(first||updates.length)onLogs(guest?{id:'cloud',guest:true,owner:false}:ownerFolder,updates,first)
     history.hidden=guest?ms>=week:!ms||Boolean(size()&&!limited)
+    if(guest&&cachedAt){
+     retry.hidden=false
+     const stamp=new Date(cachedAt).toLocaleString()
+     const info=reason==='resource-exhausted'?'Cloud read limit reached. ':reason?'Cloud unavailable. ':'Waiting for live updates. '
+     const rangeNote=partial?' Only part of this range was saved.':!size()?' No saved events in this range.':''
+     status('Cached',info+'Showing public data saved on '+stamp+'.'+rangeNote)
+     return
+    }
     const detail=invalid?invalid+' unreadable batches.':limited?'Showing the latest '+recentLimit+' batches. Choose All time for full history.':
       !size()?ms?'No events in this range. Waiting for activity…':'No events yet. Waiting for the collector…':
       guest?'Watch live activity or replay the last 7 days. All events in this view are anonymized.':

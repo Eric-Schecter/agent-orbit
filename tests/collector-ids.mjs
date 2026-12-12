@@ -123,15 +123,15 @@ const run=(includeDevices,includeModels=false)=>publicSync({dir,secret,includeDe
 }}).flush(now)
 const frames=()=>[...pages.values()].flat()
 const rows=()=>frames().flatMap(f=>f.rows)
-assert.equal((await run(false)).writes,2)
+assert.equal((await run(false)).writes,1)
 const original=rows()
 const originalPages=[...pages.keys()]
 assert.equal((await run(true)).writes,0)
-assert.equal((await run(true,true)).writes,2)
+assert.equal((await run(true,true)).writes,1)
 assert.deepEqual([...pages.keys()],originalPages)
 assert.deepEqual(rows(),original)
 assert.equal((await run(false,true)).writes,0)
-assert.equal((await run(false)).writes,2)
+assert.equal((await run(false)).writes,1)
 assert.deepEqual([...pages.keys()],originalPages)
 assert.deepEqual(rows(),original)
 

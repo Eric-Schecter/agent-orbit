@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {gunzipSync} from 'node:zlib'
 import {publicSync} from '../sync/public-sync.mjs'
+import {hourMs} from '../sync/public-pages.mjs'
 import {firestore,publicStore} from '../sync/firestore.mjs'
 import {publicWindowMs} from '../sync/public-pack.mjs'
 
@@ -62,17 +63,17 @@ await assert.rejects(commit([],['../orbitBatches']),/Invalid document/)
 // Two sessions share an hour and a rolling tail. Moving rows across the tail
 // boundary, restarting, and correcting a source must leave no duplicate events.
 const base=now+602000
-const times=Array.from({length:66},(_,i)=>base+i)
+const times=Array.from({length:258},(_,i)=>base+i)
 const other='b'.repeat(64)
 await snapshot(key,times.slice(0,40))
-await snapshot(other,times.slice(40,64))
+await snapshot(other,times.slice(40,256))
 sync.changed(key);sync.changed(other)
-assert.equal((await sync.flush(base+100)).writes,1)
-assert.deepEqual(contents(),times.slice(0,64))
-await snapshot(other,times.slice(40,65))
+assert.equal((await sync.flush(base+256)).writes,1)
+assert.deepEqual(contents(),times.slice(0,256))
+await snapshot(other,times.slice(40,257))
 sync.changed(other)
-assert.equal((await sync.flush(base+200)).writes,2)
-assert.deepEqual(contents(),times.slice(0,65))
+assert.equal((await sync.flush(base+260)).writes,2)
+assert.deepEqual(contents(),times.slice(0,257))
 await snapshot(other,times.slice(40))
 sync.changed(other)
 assert.equal((await sync.flush(base+300)).writes,1)
@@ -102,3 +103,20 @@ await upgraded.flush(oldest+publicWindowMs+40000)
 assert.deepEqual(visibleAt(oldest+40000),[oldest+90000,oldest+240000])
 assert.deepEqual(contents(),[oldest+48000,oldest+90000,oldest+240000])
 assert.equal((await upgraded.flush(oldest+publicWindowMs+41000)).writes,0)
+
+// A quiet hour compacts on the next tick even without a changed() call.
+const nextHour=Math.ceil(base/hourMs)*hourMs
+await snapshot(key,times)
+upgraded.changed(key)
+await upgraded.flush(nextHour-1)
+assert.equal([...cloud.values()].filter(a=>a.length).length,2)
+assert.deepEqual(contents(),times)
+assert.deepEqual(await upgraded.flush(nextHour),{writes:2,removed:0})
+assert.equal([...cloud.values()].filter(a=>a.length).length,1)
+assert.deepEqual(contents(),times)
+assert.equal((await local().flush(nextHour)).writes,0)
+assert.equal((await upgraded.flush(nextHour+10000)).writes,0)
+await snapshot(key,[...times,base+501])
+upgraded.changed(key)
+assert.equal((await upgraded.flush(nextHour+20000)).writes,1)
+assert.deepEqual(contents(),[...times,base+501])

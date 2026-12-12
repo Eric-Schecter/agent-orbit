@@ -25,7 +25,9 @@ To share model labels with visitors, use `--public --public-models` on each coll
 
 Omit `--public` for private uploads only. Previously published copies remain readable until they expire. To revoke public access immediately, disable reads on both `orbitPublicV2` and the legacy `orbitPublicV1` in Firestore.
 
-Guest data is grouped by UTC hour and compressed with gzip. The newest 64 events or fewer share a small live document. Longer ranges reuse loaded hours in the current tab. Deploy a dashboard that recognizes all agent families before updating collectors. Older dashboards may skip a whole page if it contains an unknown family. Old guest documents expire on their original schedule.
+Guest data is grouped by UTC hour and compressed with gzip. The newest 256 events or fewer share a live document. Each collector merges completed hours into as few documents as size limits allow. Older collectors remain readable.
+
+The guest view stores only validated public pages in IndexedDB. A return visit within six hours rechecks recent hours and fills any gaps. **Cached** indicates that live data is unavailable or still loading. The seven-day display limit still applies. Hidden guest tabs pause after one minute. Private history stays in memory for the authorized session only.
 
 The collector checks live sessions every five seconds, publishes guest updates about every ten seconds and scans compressed history every 15 minutes. Initial sync, network outages and Firebase quotas can delay updates.
 

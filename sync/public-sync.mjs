@@ -18,7 +18,7 @@ export function publicSync({dir,secret,commit,retire,includeModels=false}){
  const cache=join(dir,'sources-v1'),file=join(dir,'public-sent-v2.json')
  const oldFile=join(dir,'public-sent-v1.json')
  const dirty=new Set(),revisit=new Map(),sources=new Map(),hours=new Map()
- let sent,previous,edgeMs
+ let sent,previous,edgeMs,openHour
  function changed(key){
   if(!validKey(key))throw Error('Invalid source key')
   dirty.add(key)
@@ -66,14 +66,16 @@ export function publicSync({dir,secret,commit,retire,includeModels=false}){
     if(!old||b.toMs>old.toMs||(b.toMs===old.toMs&&b.payload.length>old.payload.length))unique.set(b.id,b)
    }
   }
-  const pages=hourPages(hour,unique.values(),secret,edgeMs)
+  const pages=hourPages(hour,unique.values(),secret,edgeMs,hour<openHour)
   const present=new Set(pages.map(b=>b.id))
   const updates=pages.filter(b=>sent[b.id]?.hash!==digest(b))
-  // A corrected source or changed page boundary may leave a surplus page.
-  // Clear that public copy in the same commit. Never delete unexpired data.
+  // A surplus page still costs a read even when cleared. Replace it with an
+  // empty, expiring marker in the same commit as the surviving rows. Retire
+  // legacy empty pages too. Only cleanup() may delete expired documents.
+  const cutoff=now-publicWindowMs
   for(const [id,b] of Object.entries(sent)){
-   if(Math.floor(b.fromMs/hourMs)!==hour||present.has(id)||b.empty||b.fromMs<now-publicWindowMs)continue
-   updates.push({id,fromMs:b.fromMs,toMs:b.toMs,payload:emptyPayload})
+   if(Math.floor(b.fromMs/hourMs)!==hour||present.has(id)||b.fromMs<cutoff||(b.empty&&b.fromMs===cutoff))continue
+   updates.push({id,payload:emptyPayload})
   }
   return updates
  }
@@ -87,7 +89,8 @@ export function publicSync({dir,secret,commit,retire,includeModels=false}){
   }
   return expired.length
  }
- async function flush(now=Date.now()){
+ async function flush(at){
+  const now=at??Date.now()
   const touched=new Set()
   if(!sent){
    const keys=await readdir(cache).catch(e=>{if(e.code==='ENOENT')return [];throw e})
@@ -101,6 +104,13 @@ export function publicSync({dir,secret,commit,retire,includeModels=false}){
   let writes=0
   try{
    for(const key of work)await refresh(key,now,touched)
+   // The last open hour may have gone quiet. Compact it once, even if no
+   // source has changed since the hour rolled over.
+   const current=Math.floor(now/hourMs)
+   if(current!==openHour){
+    if(hours.has(openHour))touched.add(openHour)
+    openHour=current
+   }
    // The guest query allows 15s for clock difference. With a 10s collector
    // interval, keep at least 30s separate and move the split twice per minute.
    const cutoff=now-publicWindowMs
@@ -116,6 +126,10 @@ export function publicSync({dir,secret,commit,retire,includeModels=false}){
    let pending=[]
    async function send(){
     if(!pending.length)return
+    // A large first upload can outlast the rules' 60s write grace. Stamp
+    // only empty markers at send time, outside the guest query's 15s margin.
+    const expiredAt=(at??Date.now())-publicWindowMs
+    for(const b of pending)if(b.payload===emptyPayload)b.fromMs=b.toMs=expiredAt
     await commit(pending)
     for(const b of pending)sent[b.id]={hash:digest(b),fromMs:b.fromMs,toMs:b.toMs,empty:b.payload===emptyPayload}
     writes+=pending.length
