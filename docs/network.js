@@ -31,7 +31,7 @@ function toolName(s){
 }
 const title=document.querySelector('main .title')
 title.id='networkTitle'
-title.innerHTML='<select id="project" aria-label="Project"></select><span class="crumb">›</span><select id="agent" aria-label="Session"></select><button id="clearFilters" hidden>Clear filters</button>'
+title.innerHTML='<select id="project" aria-label="Project"></select><button id="clearFilters" hidden>Clear filters</button>'
 $('platform').id='mapTools'
 $('mapTools').innerHTML='<button id="out" aria-label="Zoom out">−</button><button id="fit">Reset</button><button id="in" aria-label="Zoom in">＋</button>'
 const tip=el('div',document.querySelector('.stage'),'')
@@ -492,7 +492,6 @@ function select(project='',agent=''){
 function updateClearFilters(){$('clearFilters').hidden=!(state.project||state.agent||state.filter)}
 $('clearFilters').onclick=()=>select()
 $('project').onchange=e=>select(e.target.value)
-$('agent').onchange=e=>select(e.target.value?agents[e.target.value][1]:state.project,e.target.value)
 $('filter').onchange=e=>{state.filter=e.target.value;updateClearFilters();dirty=true}
 $('fit').onclick=resetMap
 function zoom(f,x=0,y=0){
@@ -501,25 +500,19 @@ function zoom(f,x=0,y=0){
  state.x=x-(x-state.x)*state.zoom/old;state.y=y-(y-state.y)*state.zoom/old
 }
 $('out').onclick=()=>zoom(.8);$('in').onclick=()=>zoom(1.25)
-function dropdowns(){
- const projects=new Map(),ids=new Set()
+function updateProjects(){
+ const project=$('project')
+ if(guestView||(all.length&&document.activeElement===project))return
+ const projects=new Map()
  for(let i=all.length-1;i>=0;i--){
   const id=all[i][1],p=agents[id][1]
   if(state.device&&agents[id][4]!==state.device)continue
   if(!projects.has(p))projects.set(p,new Set())
   projects.get(p).add(id)
-  if(!state.project||state.project===p)ids.add(id)
  }
- if(!all.length||document.activeElement!==$('project')){
-  $('project').replaceChildren();option($('project'),'','All projects')
-  for(const [p,set] of projects)option($('project'),p,p+'  ·  '+set.size)
-  $('project').value=state.project
- }
- if(!all.length||document.activeElement!==$('agent')){
-  $('agent').replaceChildren();option($('agent'),'','All sessions')
-  for(const id of ids)option($('agent'),id,guestView?name(id):agents[id][4]+' · '+name(id)+(state.project?'':'  /  '+agents[id][1]))
-  $('agent').value=state.agent
- }
+ project.replaceChildren();option(project,'','All projects')
+ for(const [p,set] of projects)option(project,p,p+'  ·  '+set.size)
+ project.value=state.project
 }
 function find(t){
  let lo=0,hi=rows.length
@@ -528,7 +521,7 @@ function find(t){
 }
 function rebuild(changed=false){
  preview=null
- dropdowns()
+ updateProjects()
  const relevant=all.filter(e=>(!state.device||agents[e[1]][4]===state.device)&&(state.agent?e[1]===state.agent||e[3]===state.agent:
   !state.project||agents[e[1]][1]===state.project||agents[e[3]]?.[1]===state.project))
  end=state.live?Date.now():relevant.at(-1)?.[0]+objectLifetime()+100||Date.now()
