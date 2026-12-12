@@ -37,7 +37,9 @@ function action(s,p,t){
   objects.set('terminal',{key:s.id+':'+a.session_id,label:'Terminal #'+a.session_id,type:'terminal'})
  const detail=purpose==='Scripts'&&cmd.match(/^\s*(python3?|node|bash|sh|zsh)\b/)?.[1]||''
  s.pending.push(s.rows.length)
- s.rows.push([t,s.id,kind,kind==='tool'?'':target,tool,[...objects.values()],purpose,detail,null,p.call_id||s.offset])
+ const row=[t,s.id,kind,kind==='tool'?'':target,tool,[...objects.values()],purpose,detail,null,p.call_id||s.offset]
+ if(s.turnModel)row.push(s.turnModel)
+ s.rows.push(row)
 }
 function record(s,e){
  const p=e?.payload,t=Date.parse(e?.timestamp)
@@ -48,8 +50,26 @@ function record(s,e){
   s.project=leaf(p.cwd)||'Codex'
   s.parent=sub?.parent_thread_id||''
   s.role=leaf(sub?.agent_path)
+  s.turnModel=''
+ }else if(e.type==='turn_context'){
+  s.turnModel=modelLabel(p.model)
+ }else if(e.type==='token_usage_record'){
+  // Usage identifies this response more precisely than the turn selector.
+  // Annotate pending calls only. token_count remains the sole token source.
+  const label=modelLabel(p.model)
+  if(label&&label!=='Auto'&&(!p.thread_id||p.thread_id===s.id)){
+   for(const i of s.pending){
+    // A version-only usage record must not erase the turn's named variant.
+    if(s.rows[i][10]?.startsWith(label+' '))continue
+    s.rows[i]=s.rows[i].slice()
+    s.rows[i][10]=label
+   }
+  }
  }else if(['function_call','custom_tool_call'].includes(p.type))action(s,p,t)
- else if(['task_started','task_complete','turn_aborted'].includes(p.type)||e.type==='compacted')s.pending=[]
+ else if(['task_started','task_complete','turn_aborted'].includes(p.type)||e.type==='compacted'){
+  s.pending=[]
+  if(e.type!=='compacted')s.turnModel=''
+ }
  else if(p.type==='token_count'){
   const total=p.info?.total_token_usage?.total_tokens,u=p.info?.last_token_usage
   if(!Number.isInteger(total)||total===s.last)return
@@ -69,7 +89,7 @@ async function marker(file,size){
  for(const b of bytes)hash=(Math.imul(31,hash)+b)|0
  return hash
 }
-const codexHeader=/session_meta|_call"|token_count|task_started|task_complete|turn_aborted|compacted/
+const codexHeader=/session_meta|turn_context|token_usage_record|_call"|token_count|task_started|task_complete|turn_aborted|compacted/
 // File offsets are bytes, including newlines. Keep an incomplete last line for the next read.
 // Buffer only matching records. A multi-MB image result should not be joined or decoded.
 async function readLines(file,s,consume,header,stream=file.slice(s.offset).stream()){
@@ -157,6 +177,7 @@ async function read({key,h,archive}){
   const file=await h.getFile()
   let s=sessions.get(key),from=0
   if(!s&&db)s=await request(db.transaction('files').objectStore('files').get(fileKey(key))).catch(()=>null)
+  if(s?.modelVersion!==modelVersion)s=null
   const changed=file.size!==s?.size||file.lastModified!==s?.modified
   if(changed){
    const append=s&&!archive&&file.size>s.size&&await marker(file,s.size)===s.marker
@@ -165,7 +186,7 @@ async function read({key,h,archive}){
     const project=family==='Gemini'&&parts.at(-2)==='chats'?(parts.at(-3)||root.name):family
     const stem=h.name.replace(/\.jsonl?(\.zst)?$/,'')
     const uid=family==='Codex'?stem.slice(-36):stem+'@'+family
-    s={id:uid,family,project,rows:[],pending:[],offset:0}
+    s={id:uid,family,project,rows:[],pending:[],offset:0,modelVersion}
    }else if(sessions.has(key)){
     // Keep the last good snapshot if the file changes underneath a streaming read.
     // Codex appends can change the usage of pending calls as well as adding rows.
@@ -260,7 +281,10 @@ function schedule(){
 onmessage=async({data})=>{
  if(data.refresh){if(root)schedule();return}
  ;({handle:root,id,family,archives}=data)
- if(family!=='Codex')importScripts('./adapters.js')
+ const models=await import('./model-ids.mjs?v=2')
+ globalThis.modelLabel=models.modelLabel
+ globalThis.modelVersion=models.modelVersion
+ if(family!=='Codex')importScripts('./adapters.js?v=2')
  if(archives)importScripts('./zstd.js')
  await cache().catch(()=>{cacheWarning=true})
  if(typeof FileSystemObserver==='function'){

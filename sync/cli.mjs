@@ -4,6 +4,7 @@ import {readFile,mkdtemp,rm} from 'node:fs/promises'
 import {randomBytes} from 'node:crypto'
 import {setTimeout as wait} from 'node:timers/promises'
 import {device,firestore,publicStore,legacyPublicStore,uploadSession,checkConfig} from './firestore.mjs'
+import {deviceId} from './device-id.mjs'
 import {publicSync} from './public-sync.mjs'
 import {readSources} from './reader.mjs'
 import {pack} from './pack.mjs'
@@ -35,8 +36,15 @@ async function preview(){
 
 async function main(){
  if(action==='preview')return preview()
- if(!['enroll','once','watch','rules'].includes(action))throw Error('Use preview, enroll, rules, once, or watch')
+ if(!['enroll','once','watch','rules','device-id'].includes(action))throw Error('Use preview, enroll, device-id, rules, once, or watch')
  checkConfig(config)
+ if(action==='device-id'){
+  // Inspect an existing installation without enrollment, token refresh or writes.
+  const {project,secret}=JSON.parse(await readFile(join(dir,'device.json'),'utf8'))
+  if(project!==config.projectId)throw Error('Device project mismatch')
+  console.log(deviceId(secret,'public'))
+  return
+ }
  const auth=await device(config,dir,action==='enroll')
  if(action==='enroll'){console.log('Collector identity ready. No events uploaded.');return}
  if(action==='rules'){
@@ -51,7 +59,8 @@ async function main(){
  const commit=firestore(config.projectId,auth.token)
  const options={dir,secret:auth.secret,commit}
  const guests=process.argv.includes('--public')?
-  publicSync({...options,commit:publicStore(config.projectId,auth.token),retire:legacyPublicStore(config.projectId,auth.token)}):null
+  publicSync({...options,includeModels:process.argv.includes('--public-models'),includeDevices:process.argv.includes('--public-devices'),
+   commit:publicStore(config.projectId,auth.token),retire:legacyPublicStore(config.projectId,auth.token)}):null
  async function loop(name,delay,run){
   let backoff=0
   do{

@@ -19,11 +19,25 @@ The collector runs on the computer with the logs. It omits prompts, replies, raw
 3. Save the viewer's Google email in `~/.agent-orbit/<projectId>/viewer.txt`. Run `node sync/cli.mjs rules` and publish the generated rules from that private directory in Firestore. Keep device credentials and generated rules out of Git.
 4. Use `node sync/cli.mjs watch --public` for both feeds or `node sync/cli.mjs once --public` for one pass. On macOS, `node sync/login-agent.mjs start --public` installs or updates a background copy that starts at login. Use `status` or `stop` to check or disable it.
 
+Local and owner views show recognized model versions per event. **Auto** means the log records automatic selection without an exact model. Older events may only have the agent name. Hover over a node to see the breakdown up to the playhead.
+
+To share model labels with visitors, use `--public --public-models` on each collector. Plain `--public` keeps models private. Upgrades read new and changed sessions without rewriting unchanged history.
+
 Omit `--public` for private uploads only. Previously published copies remain readable until they expire. To revoke public access immediately, disable reads on both `orbitPublicV2` and the legacy `orbitPublicV1` in Firestore.
 
 Guest data is grouped by UTC hour and compressed with gzip. The newest 64 events or fewer share a small live document. Longer ranges reuse loaded hours in the current tab. Deploy a dashboard that recognizes all agent families before updating collectors. Older dashboards may skip a whole page if it contains an unknown family. Old guest documents expire on their original schedule.
 
 The collector checks live sessions every five seconds, publishes guest updates about every ten seconds and scans compressed history every 15 minutes. Initial sync, network outages and Firebase quotas can delay updates.
+
+### Multiple devices
+
+Enroll each computer separately and authorize each collector in the same project's writer list. Keep existing writers when adding a device. Each installation has its own stable pseudonym, independent of its operating system. Copying enrollment credentials would merge identities.
+
+New private batches carry a device ID and a platform label. For visitors, use `--public --public-devices` on each updated collector. Enabling it refreshes the current public week and lets visitors group activity from the same device over time. Public and private IDs differ. Labels such as **Mac 1234** and **Win ABCD** include a short code. Computer names and OS versions stay private. **Device** is the fallback when the platform is unknown.
+
+Choose a code under **All devices** to filter the graph and event feed. Run `node sync/cli.mjs device-id` on an enrolled computer to match the public code by its prefix. A legacy relay has its own code.
+
+**Unassigned** groups sessions with missing or conflicting device IDs. To label older public events, update the original collector and restart it with `--public --public-devices`, keeping its identity and cache. Reload the dashboard after the collector refreshes the week. Older private batches stay unchanged until their data changes.
 
 ### Additional automatic sources
 

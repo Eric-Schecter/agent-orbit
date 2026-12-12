@@ -11,7 +11,7 @@ function sessionOnly(s,t,family){
  if(!s.rows.length&&Number.isFinite(t))
   s.rows.push([t,s.id,'session','',family,[],'Collaboration','',null,s.id+':start'])
 }
-function toolBatch(s,t,message,calls,usage){
+function toolBatch(s,t,message,calls,usage,model){
  // Both clients can append further blocks for the same model response.
  s.requests??=new Map()
  const group=s.id+':'+message
@@ -33,11 +33,13 @@ function toolBatch(s,t,message,calls,usage){
  if(!indices.length)return
  s.requests.set(group,indices)
  const sample=usage||s.rows[indices[0]][8]
- if(!sample)return
- const shared={...sample,group,shared:indices.length}
+ const label=(model&&modelLabel(model))||s.rows[indices[0]][10]
+ if(!sample&&!label)return
+ const shared=sample&&{...sample,group,shared:indices.length}
  for(const index of indices){
   const row=s.rows[index].slice()
-  row[8]=shared
+  if(shared)row[8]=shared
+  if(label)row[10]=label
   s.rows[index]=row
  }
 }
@@ -55,7 +57,7 @@ function claudeRecord(s,e){
   const input=u.input_tokens+cached+(u.cache_creation_input_tokens||0)
   usage={input,cached,output:u.output_tokens,total:input+u.output_tokens,reasoning:0}
  }
- toolBatch(s,t,id||e.uuid||s.offset,calls,usage)
+ toolBatch(s,t,id||e.uuid||s.offset,calls,usage,e.message.model)
 }
 async function scanClaude(file,s){
  await readLines(file,s,claudeRecord,null)
@@ -73,7 +75,7 @@ function geminiRecord(s,e){
   const reasoning=u.thoughts||0,input=u.input+(u.tool||0),output=u.output+reasoning
   usage={input,output,reasoning,cached:u.cached||0,total:u.total??input+output}
  }
- toolBatch(s,t,e.id||s.offset,Array.isArray(e.toolCalls)?e.toolCalls:[],usage)
+ toolBatch(s,t,e.id||s.offset,Array.isArray(e.toolCalls)?e.toolCalls:[],usage,e.model)
 }
 async function scanGemini(file,s){
  if(/\.jsonl$/i.test(file.name))return readLines(file,s,geminiRecord,null)

@@ -8,8 +8,9 @@ const hour=3600000
 const short=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s
 const expanded=new Set()
 const state={device:'',live:true,playing:false,project:'',agent:'',filter:'',window:6*hour,time:Date.now(),zoom:1,x:0,y:0}
+setupBranches()
 let agents={},all=[],rows=[],layout=[],links=[],hits=[],etag='',lastDraw=0,lastTick=0,dirty=true
-let start,end,cursor=0,loading=false,drag=null
+let start,end,cursor=0,loading=false,drag=null,scopeMembers=null
 function el(tag,parent,text,cls){
  const e=document.createElement(tag)
  if(cls)e.className=cls
@@ -25,6 +26,14 @@ function name(id){
  const [family,,,role]=agents[id]
  const shortId=family==='Gemini'?id.split('@')[0].slice(-8):id.split('@')[0].slice(0,8)
  return family+' · '+(role||shortId)
+}
+function modelDetails(node){
+ if(!node.modelCounts)return node.count?'\nModel not reported':''
+ const entries=[...node.modelCounts].sort((a,b)=>b[1]-a[1])
+ const missing=node.count-entries.reduce((sum,[,n])=>sum+n,0)
+ if(missing)entries.push(['Unreported',missing])
+ const latest=node.lastModel!=='Auto'?'\nLast known  '+node.lastModel+' · '+date(node.lastModelAt).slice(5)+' '+clock(node.lastModelAt):''
+ return latest+'\n'+entries.map(([label,n])=>(label==='Auto'?'Auto (model unreported)':label)+'  ·  '+exactNumber(n)+(n===1?' event':' events')).join('\n')
 }
 function toolName(s){
  return s.replace(/^mcp__/,'').replaceAll('__',' / ')
@@ -42,15 +51,42 @@ for(const [v,text] of [[1,'Last hour'],[6,'Last 6 hours'],[24,'Last 24 hours'],[
 range.value='6'
 
 $('clock').after(range)
+const device=document.createElement('select')
+device.id='device';device.setAttribute('aria-label','Device')
+device.hidden=true
+range.after(device)
 $('filter').replaceChildren();option($('filter'),'','All events')
 option($('filter'),'scripts','Script details')
 for(const [k,v] of Object.entries(kinds))option($('filter'),k,v)
-for(const [k,v] of Object.entries(palette)){
- if(k==='File'||k==='Terminal')continue
- const span=el('span',$('legend'),k)
- const dot=el('i',span,'','dot');dot.style.color=v
- if(k==='Action')dot.style.boxShadow='0 0 8px '+v
- span.prepend(dot)
+const depthColors=['#a4b2c4','#77bdff','#52dfca','#c3a3ff']
+function sessionLegend(nodes){
+ const key=$('legend')
+ const counts=[0,0,0,0]
+ for(const n of nodes)if(!n.model)counts[Math.min(3,n.depth)]++
+ const families=state.agent?[...new Set(nodes.map(n=>n.family))]:null
+ const field=graphMetric($('branchMetric').value)
+ const signature=families?'focus/'+families.join('/'):counts.join('/')+field
+ if(key.dataset.signature===signature)return
+ key.dataset.signature=signature
+ key.replaceChildren()
+ if(!state.agent){
+  for(const i of [1,2,3,0]){
+   if(!counts[i])continue
+   const part=el('span',key,['Unknown','Top level','Subagents','Nested'][i],i?'level':'level unknown')
+   part.style.setProperty('--tone',depthColors[i])
+   part.prepend(el('i',part,['?','1','2','3+'][i]))
+   el('b',part,counts[i].toLocaleString('en-US'))
+  }
+  el('span',key,'Size = '+rankLabels[field].toLowerCase(),'encoding')
+  el('span',key,'Subagent share','arcKey')
+  el('span',key,'Glow = recent activity')
+ }else{
+  for(const family of families){
+   const span=el('span',key,family)
+   const dot=el('i',span,'','dot');dot.style.color=palette[family]
+   span.prepend(dot)
+  }
+ }
 }
 const intentColors={
  'Read':'#67baff','Search':'#57d7e8','Edit':'#5ce1a5','Build':'#f4d566','Verify':'#b999ff',
@@ -87,6 +123,8 @@ function changePurpose(key){
 }
 function changeView(on){
  purposeMode=on
+ branchView.id=''
+ branchView.events=false
  expanded.clear()
  changePurpose('')
  $('legend').style.display=on?'none':''
@@ -106,7 +144,7 @@ function snapshot(n){
  return {x:n.x,y:n.y,r:n.r??4,opacity:n.opacity??1}
 }
 function joinScene(now){
- const scene=JSON.stringify([purposeMode,chosen,page,state.project,state.agent,state.device,state.live,state.window])
+ const scene=JSON.stringify([purposeMode,chosen,page,state.project,state.agent,state.device,state.live,state.window,branchView.id])
  if(scene!==sceneKey){landings=[];motion.clear();sceneKey=scene}
  const seen=new Set()
  function bind(key,n,col,title,parent=null){
@@ -267,7 +305,7 @@ function objectIcon(c,o,interactive=true){
 }
 
 function purposeGraph(){
- const sources=new Map(),buckets=new Map(),ids=new Set(),direct=new Map()
+ const sources=new Map(),buckets=new Map(),direct=new Map()
  function modelFor(id){
   const family=agents[id][0]
   if(!sources.has(family))sources.set(family,{family,count:0,sessions:new Set(),local:[]})
@@ -278,11 +316,10 @@ function purposeGraph(){
  const cutoff=state.time-pulseDuration()
  for(let i=0;i<cursor;i++){
   const [t,id,k,dest,v,objects,purpose='Other']=rows[i]
-  ids.add(id)
-  if(dest)ids.add(dest)
   if(chosen&&chosen!==purpose)continue
   const source=modelFor(id),family=source.family
   source.count++
+  countModel(source,rows[i])
   // Communication is a relationship, never an intermediate purpose node.
   if(dest||purpose==='Collaboration'){
    const target=dest?modelFor(dest):null
@@ -363,12 +400,12 @@ function purposeGraph(){
  network={models,purposes,visible,current,direct}
  $('heading').textContent=chosen?'Activity by purpose  /  '+chosen:'Activity by purpose'
  $('stats').replaceChildren()
- const metrics=chosen?[['Actions',current?.count||0],['With objects',current?.known||0],['Objects',objects.length]]:
-  [['Sessions',ids.size],['Purposes',purposes.length],['Events',cursor]]
- for(const [title,n] of metrics)el('b',el('span',$('stats'),title),n.toLocaleString())
+ if(chosen){
+  const metrics=[['Actions',current?.count||0],['With objects',current?.known||0],['Objects',objects.length]]
+  for(const [title,n] of metrics)el('b',el('span',$('stats'),title),n.toLocaleString())
+ }
  $('detail').hidden=!chosen
  $('detail').textContent='All purposes'
- $('detail').style.left='16px';$('detail').style.right='auto'
  $('detail').onclick=()=>changePurpose('')
 }
 function paintPurpose(c,w,h,circle,label){
@@ -435,8 +472,14 @@ function paintPurpose(c,w,h,circle,label){
   }
   c.globalAlpha=m.opacity
   disc(m,palette[m.family])
-  label(m.family+' +',m.x,m.y+m.r+17,palette[m.family],'600 12px',w*.21)
-  hits.push({x:m.x,y:m.y+7,w:m.r+9,h:m.r+15,model:true,id:m.family,text:m.family+' · '+m.sessions.size+(m.sessions.size===1?' session':' sessions')+statsFor(m.family)+'\nClick to expand sessions'})
+  const caption=modelCaption(m)
+  const maxWidth=Math.min(w*(chosen?.215:.32),162)
+  label(m.family+' +',m.x,m.y+m.r+17,palette[m.family],'600 12px',maxWidth)
+  if(caption)label(caption,m.x,m.y+m.r+33,'#b5d7ef','500 11px',maxWidth)
+  const text=m.family+' · '+m.sessions.size+(m.sessions.size===1?' session':' sessions')+modelDetails(m)+statsFor(m.family)+'\nClick to expand sessions'
+  if(hovered?.id===m.family&&!tip.hidden&&tip.textContent!==text)tip.textContent=text
+  const offset=caption?15:7
+  hits.push({x:m.x,y:m.y+offset,w:Math.max(m.r+9,Math.min(c.measureText(caption).width,maxWidth)/2),h:m.r+offset+8,model:true,id:m.family,text})
  }
  c.globalAlpha=1
  for(const n of purposes){
@@ -474,10 +517,11 @@ function paintPurpose(c,w,h,circle,label){
  else if(chosen&&!visible.length)label('No objects recorded',w*.73,h*.51,'#9fb1c9','12px',w*.38)
 }
 
-function resetMap(){state.zoom=1;state.x=state.y=0;tip.hidden=true;dirty=true}
-function select(project='',agent=''){
+function resetMap(){state.zoom=1;state.x=state.y=0;hovered=null;tip.hidden=true;dirty=true}
+function select(project='',agent='',keepBranch=false){
  chosen='';page=0
  expanded.clear()
+ if(!agent&&!keepBranch)branchView.id=''
  state.project=project;state.agent=agent
  state.filter='';$('filter').value=''
  const before=state.time
@@ -490,7 +534,14 @@ function select(project='',agent=''){
  }
 }
 function updateClearFilters(){$('clearFilters').hidden=!(state.project||state.agent||state.filter)}
-$('clearFilters').onclick=()=>select()
+$('clearFilters').onclick=()=>{
+ if(!state.project&&!state.agent){
+  state.filter=$('filter').value=''
+  updateClearFilters();dirty=true
+  return
+ }
+ select()
+}
 $('project').onchange=e=>select(e.target.value)
 $('filter').onchange=e=>{state.filter=e.target.value;updateClearFilters();dirty=true}
 $('fit').onclick=resetMap
@@ -524,20 +575,33 @@ function rebuild(changed=false){
  updateProjects()
  const relevant=all.filter(e=>(!state.device||agents[e[1]][4]===state.device)&&(state.agent?e[1]===state.agent||e[3]===state.agent:
   !state.project||agents[e[1]][1]===state.project||agents[e[3]]?.[1]===state.project))
- end=state.live?Date.now():relevant.at(-1)?.[0]+objectLifetime()+100||Date.now()
- start=state.window?end-state.window:relevant[0]?.[0]||end-hour
- if(!state.live&&relevant.length&&relevant[0][0]>start)start=relevant[0][0]
+ // Filter on event time. The animation after the final event depends on
+ // playback speed and must never push early events out of the selected range.
+ end=state.live?Date.now():relevant.at(-1)?.[0]??Date.now()
+ start=state.window?end-state.window:relevant[0]?.[0]??end-hour
  rows=relevant.filter(e=>e[0]>=start&&e[0]<=end)
- if(!state.live&&rows.length)start=rows[0][0]
+ scopeMembers=null
+ if(branchView.id&&!state.agent){
+  const ids=branchMembers(branchView.id,rows,agents)
+  const scoped=rows.filter(e=>ids.has(e[1]))
+  if(scoped.length){
+   scopeMembers=ids
+   rows=scoped
+  }else branchView.id=''
+ }
+ if(!state.live&&rows.length){
+  start=rows[0][0]
+  end=rows.at(-1)[0]+objectLifetime()+100
+ }
  if(end<=start)end=start+1
  if(state.live)state.time=end
  else if(changed)state.time=rows[0]?.[0]||start
  state.time=Math.max(start,Math.min(end,state.time))
  updateClearFilters()
- $('heading').textContent=state.agent?'Session activity':state.project?'Project activity':'All activity'
+ $('heading').textContent=state.agent?'Session activity':branchView.id?'Branch activity':'Session hierarchy'
  $('history').classList.toggle('on',!state.live)
  $('live').classList.toggle('on',state.live)
- for(const id of ['play','speed','skip'])$(id).disabled=state.live
+ for(const id of ['play','speed'])$(id).disabled=state.live
  dirty=true
 }
 function mode(live){
@@ -545,9 +609,18 @@ function mode(live){
  rebuild(true)
 }
 $('live').onclick=()=>mode(true);$('history').onclick=()=>mode(false)
-range.onchange=()=>{initialRange=false;state.window=Number(range.value)*hour;rebuild(true)}
+range.onchange=()=>{initialRange=false;state.window=Number(range.value)*hour;branchView.id='';rebuild(true)}
+const deviceMenu=createDeviceMenu(device,id=>{
+ const before=state.time
+ state.device=id
+ branchView.highlight=''
+ $('feed').scrollTop=$('branchPane').scrollTop=0
+ // A branch or session can belong to the other device. Keep the view and
+ // playback position, and leave the existing cloud subscription untouched.
+ select()
+ if(!state.live)state.time=Math.max(start,Math.min(end,before))
+})
 $('play').onclick=()=>{preview=null;if(state.time>=end)state.time=start;state.playing=!state.playing;dirty=true}
-$('skip').onclick=()=>{landings=[];preview=null;state.playing=false;state.time=rows[find(state.time)]?.[0]||end;dirty=true}
 // A feed preview animates one row while the historical cursor stays fixed.
 let preview=null
 function pulseAge(t){
@@ -559,7 +632,7 @@ function seek(t){
  if(state.live){
   state.live=false
   $('live').classList.remove('on');$('history').classList.add('on')
-  for(const id of ['play','speed','skip'])$(id).disabled=false
+  for(const id of ['play','speed'])$(id).disabled=false
  }
  state.playing=false;state.time=t;dirty=true
 }
@@ -581,12 +654,15 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
   }else if(s)logs.set(key,{...s,family:folder.family||s.family,folder:folder.id})
   else logs.delete(key)
  }
- const aliases=new Map(),seen=new Set(),events=[]
+ const resolve=sessionTargets(logs.values()),seen=new Set(),events=[]
  agents=Object.create(null)
+ const sources=sessionDevices(logs.values(),folder.devices)
+ if(!logs.size||folder.id!=='cloud')state.device=''
+ state.device=deviceMenu.update(sources,state.device,folder.localDevice,devicePlatforms(logs.values(),folder.platforms))
  for(const s of logs.values()){
   const cloud=s.folder==='cloud'
-  agents[s.id]=[s.family,guestView?'':s.project,s.parent||s.id,cloud?s.role?.slice(0,8):s.role||'',cloud?'Cloud':'Local']
-  if(s.parent&&s.role)aliases.set(s.parent+'/'+s.role,s.id)
+  const source=cloud?device.hidden?'Cloud':sources.get(s.id):'Local'
+  agents[s.id]=[s.family,guestView?'':s.project,s.parent||'',cloud?s.role?.slice(0,8):s.role||'',source]
  }
  // Some Codex forks repeat earlier parent calls. Keep a single copy and retain
  // the original target name so it can resolve when more sessions are loaded.
@@ -594,11 +670,12 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
   const key=s.family+':'+row[0]+':'+row[9]
   if(seen.has(key))continue
   seen.add(key)
-  if(row[3]||row[10]){
-   const dest=row[10]??=row[3]
-   row[3]=agents[dest]?dest:aliases.get(s.id+'/'+dest)||aliases.get(s.parent+'/'+dest)||(dest==='root'&&agents[s.parent]?s.parent:'')||''
-  }
-  events.push(row)
+  // Keep the original destination in the log for later live snapshots.
+  if(row[3]){
+   const linked=row.slice()
+   linked[3]=resolve(s,row[3])
+   events.push(linked)
+  }else events.push(row)
  }
  all=events.sort((a,b)=>a[0]-b[0])
  if(!all.length){
@@ -609,10 +686,11 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
   positions.clear();previousTopology='';statsFor=()=>''
   tip.textContent=''
   $('detail').hidden=true;$('legend').style.display='none'
-  for(const id of ['stats','feed','range','tokenSum','date','clock','barTime','barEvents','barTokens','barCache'])$(id).replaceChildren()
+  for(const id of ['stats','feed','range','tokenSum','cacheHit','date','clock','barTime','barEvents','barTokens','barCache'])$(id).replaceChildren()
   barData=null;hideBar()
   for(const id of ['graph','bars'])canvas(id)
   select()
+  branchMode()
   return
  }
  if(folder.id!=='cloud'&&initialRange&&state.live&&all.at(-1)[0]<Date.now()-state.window){
@@ -634,7 +712,11 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
  }
 }
 function feed(){
- tokenSummary(rows,cursor,8,start,state.time)
+ if(!$('branchPane').hidden)return
+ const usage=timelineBins(rows,start,state.time,1,cursor)[0]
+ $('tokenSum').textContent=usage.samples?exactNumber(usage.total)+' tokens':'Usage unavailable'
+ $('tokenSum').title='Recorded usage up to the playhead, including cached input. Shared requests count once.'
+ showCacheHit($('cacheHit'),usage)
  let peakUsage=1
  for(let j=0;j<(preview?.limit??cursor);j++)peakUsage=Math.max(peakUsage,rows[j][8]?.total||0)
  const parent=$('feed'),scroll=parent.scrollTop
@@ -649,9 +731,17 @@ function feed(){
   if(b)row.title=name(a)+' → '+name(b)
   el('time',row,clock(t)).title=date(t)
   const action=(purposeMode||guestView)&&!b&&rows[i][6]!=='Collaboration'?rows[i][6]:kinds[k]
-  const detail=guestView?[action,files.length?files.length+(files.length===1?' object':' objects'):'']:
-   [agents[a][4],agents[a][1],action,rows[i][7]||toolName(v),files.map(f=>f.label||f).join(', ')]
-  el('small',row,detail.filter(Boolean).join(' · '))
+  const source=deviceMenu.title(agents[a][4])
+  const detail=guestView?[device.hidden?'':source,action,files.length?files.length+(files.length===1?' object':' objects'):'']:
+   [source,agents[a][1],action,rows[i][7]||toolName(v),files.map(f=>f.label||f).join(', ')]
+  const info=el('small',row,detail.filter(Boolean).join(' · '))
+  const model=rows[i][10]
+  if(model){
+   const badge=el('span',info,model,'eventModel')
+   badge.style.setProperty('--model-color',color(a))
+   badge.title=model==='Auto'?'Automatic selection · Actual model unreported':'Model reported for this event'
+   info.prepend(badge)
+  }else info.title='No model was reported for this event.'
   tokenMeter(row,rows[i][8],peakUsage,preview?.event===rows[i])
   const event=rows[i]
   if(preview?.event===event)row.style.background='#21405a'
@@ -690,7 +780,7 @@ function showBar(){
  $('barTime').textContent=date(left)+'  '+timeText(left)+' – '+(date(left)===date(right)?'':date(right)+'  ')+timeText(right)
  $('barEvents').textContent=fmt(b.count)
  $('barTokens').textContent=b.samples?fmt(b.total):b.count?'Unavailable':'0'
- $('barCache').textContent=b.input?(100*b.cached/b.input).toFixed(1)+'%':'—'
+ $('barCache').textContent=cacheHitRate(b)
  barTip.hidden=barGuide.hidden=false
  barGuide.style.left=(i*rect.width/bins.length)+'px'
  barGuide.style.width=rect.width/bins.length+'px'
@@ -724,21 +814,6 @@ track.addEventListener('pointercancel',hideBar)
 track.addEventListener('pointerup',e=>{if(e.pointerType==='touch')hideBar()})
 window.addEventListener('blur',hideBar)
 window.addEventListener('scroll',hideBar)
-function timelineBins(data,from,to,n){
- const bins=Array.from({length:n},()=>({count:0,total:0,input:0,cached:0,samples:0,link:false}))
- const seen=new Set()
- for(const row of data){
-  if(row[0]<from||row[0]>to)continue
-  const j=Math.min(n-1,Math.floor((row[0]-from)/Math.max(1,to-from)*n))
-  const b=bins[j],u=row[8]
-  b.count++
-  if(row[3])b.link=true
-  if(!u||seen.has(u.group))continue
-  seen.add(u.group)
-  b.samples++;b.total+=u.total;b.input+=u.input;b.cached+=u.cached
- }
- return bins
-}
 function timeline(){
  const [c,w,h]=canvas('bars'),n=Math.max(1,Math.floor(w/5))
  // Playback only moves the playhead. Reuse counts until the range or data changes.
@@ -826,22 +901,29 @@ function pulseDuration(){
 let statsFor=()=>''
 function arrange(){
  statsFor=callStats(rows,cursor,id=>agents[id][0])
+ branchMode()
  if(purposeMode){purposeGraph();return}
  pages.style.display='none'
  $('detail').hidden=false
- $('detail').textContent='Back to overview'
- $('detail').onclick=()=>changeView(true)
+ $('detail').textContent=state.agent?'Back to sessions':branchView.id?'All branches':'Back to overview'
+ $('detail').title=$('detail').textContent
+ $('detail').onclick=()=>{
+  if(!state.agent&&branchView.id)return inspectBranch('')
+  if(!state.agent)return changeView(true)
+  const family=agents[state.agent][0]
+  select(state.project,'',true)
+  expanded.add(family)
+ }
  const byId=new Map(),edges=new Map(),models=new Map()
- let communications=0
  const cutoff=state.time-pulseDuration()
  function agent(id){
   if(byId.has(id))return byId.get(id)
-  const [family,p]=agents[id]
+  const [family,p,parentId,role]=agents[id]
   if(!models.has(family)){
    models.set(family,{id:family,model:true,count:0,col:color(id),objects:new Map(),unresolved:[],sessions:[],internal:0})
   }
   const hub=models.get(family)
-  const n={id,p,hub,count:0,objects:new Map(),unresolved:[],col:color(id)}
+  const n={id,p,hub,family,parentId,role,spawnedBy:new Set(),count:0,objects:new Map(),unresolved:[],col:color(id)}
   hub.sessions.push(n)
   byId.set(id,n)
   return n
@@ -851,12 +933,15 @@ function arrange(){
  }
  for(let i=0;i<cursor;i++){
   const [t,a,k,b,v,files]=rows[i],n=agent(a)
-  n.count++;n.hub.count++
+  n.count++;n.hub.count++;n.lastAt=n.hub.lastAt=t
+  countModel(n,rows[i]);countModel(n.hub,rows[i])
   const from=visible(n)
   if(k==='failure'&&(preview?rows[i]===preview.event:t>=cutoff))(from.failed??=[]).push(t)
   if(b){
-   communications++
-   const to=visible(agent(b))
+   if(scopeMembers&&!scopeMembers.has(b))continue
+   const dest=agent(b),to=visible(dest)
+   dest.lastAt=dest.hub.lastAt=t
+   if(k==='spawn')dest.spawnedBy.add(a)
    if(from===to){
     from.internal=(from.internal||0)+1
     if((preview?rows[i]===preview.event:t>=cutoff))(from.internalTimes??=[]).push(t)
@@ -883,19 +968,39 @@ function arrange(){
    }
   }
  }
+ linkSessions(byId)
+ if(!state.agent){
+  const usage=branchMetrics(byId,rows,cursor)
+  const order=[...byId.values()].filter(n=>!n.parent)
+  for(const n of order){
+   n.rootId=n.parent?.rootId||n.id
+   n.usage=usage.get(n.id)
+   for(const child of n.children)order.push(child)
+  }
+  graphMeasures(byId,$('branchMetric').value,branchView.id)
+  renderBranches(byId)
+ }
  layout=state.agent?[...byId.values()]:[...models.values()]
  links=[...edges.values()]
  if(!state.agent){
   for(const hub of models.values()){
    if(!expanded.has(hub.id))continue
-   for(const session of hub.sessions){
-    layout.push(session)
-    links.push({from:hub,to:session,col:hub.col,membership:true})
+   for(const n of hub.sessions){
+    n.col=depthColors[Math.min(n.depth,3)]
+    layout.push(n)
    }
   }
  }
  layout.sort((a,b)=>a.id.localeCompare(b.id))
- if(!state.agent&&layout.length)placeSwarm([...models.values()],graph.clientWidth,graph.clientHeight)
+ sessionLegend(layout)
+ if(!state.agent&&layout.length){
+  // A single selected branch has a concrete lead. Put it at the center
+  // so fan-out links no longer cross the model's aggregate count.
+  const root=byId.get(branchView.id)
+  const lead=root&&models.size===1&&expanded.has(root.family)?root:null
+  if(lead)layout=layout.filter(n=>!n.model)
+  placeSwarm([...models.values()],graph.clientWidth,graph.clientHeight,lead)
+ }
  else placeAgents(layout,links)
  const placed=new Map()
  for(const n of layout){
@@ -922,12 +1027,9 @@ function arrange(){
   }
  }
  $('stats').replaceChildren()
- for(const [title,n] of [['Sessions',byId.size],['Messages',communications],['Events',cursor]]){
-  el('b',el('span',$('stats'),title),n.toLocaleString())
- }
 }
 // Allocate each family a region proportional to its visible population.
-function placeSwarm(hubs,w,h){
+function placeSwarm(hubs,w,h,lead){
  const groups=hubs.map(n=>({n,children:expanded.has(n.id)?n.sessions:[]}))
  for(const g of groups)g.weight=5+g.children.length**.85
  groups.sort((a,b)=>b.weight-a.weight||a.n.id.localeCompare(b.n.id))
@@ -944,30 +1046,13 @@ function placeSwarm(hubs,w,h){
   }
   const {n,children}=items[0],count=children.length
   const size=Math.min(width,height)
-  n.x=x+width/2;n.y=y+height/2-(count&&count<=3?0:10)
+  n.x=x+width/2;n.y=y+height/2-(count?0:12)
   n.r=Math.max(12,Math.min(size*(count?.085:.145),18+Math.log2(n.count+1)*1.55))
   if(!count)return
-  const rings=Math.max(1,Math.ceil((Math.sqrt(1+count/1.8)-1)/2))
-  const rx=width*.44,ry=height*(count<=3?.32:.435)
-  n.orbits=[]
-  let offset=0
-  for(let ring=1;ring<=rings;ring++){
-   const total=Math.max(ring,Math.round(count*ring*(ring+1)/(rings*(rings+1)))-(ring===1&&rings>1?2:0))
-   const amount=total-offset,scale=(ring+.65)/(rings+.65)
-   const ax=rx*scale,ay=ry*scale
-   n.orbits.push([ax,ay])
-   for(let j=0;j<amount;j++){
-    const child=children[offset+j]
-    // Reserve the lower arc for the hub caption on tight inner rings.
-    const gap=ay<n.r+65?Math.min(1.35,Math.asin(Math.min(.97,68/ax))):0
-    const angle=count<=3?-Math.PI/2+(j-(amount-1)/2)*1.12:gap?Math.PI/2+gap+(2*Math.PI-2*gap)*(j+.5)/amount:2*Math.PI*j/amount+ring*.43
-    child.x=n.x+ax*Math.cos(angle);child.y=n.y+ay*Math.sin(angle)
-    child.r=Math.max(4,Math.min(16,5+Math.log2(child.count+1),Math.min(ax,ay)*2.3/amount,size*.13/(rings+.4)))
-   }
-   offset=total
-  }
+  sessionOrbits(n,width,height,lead)
+  if(lead)Object.assign(lead,{lead:true,x:n.x,y:n.y,r:n.r,orbits:n.orbits})
  }
- pack(groups,12,48,w-24,h-79)
+ pack(groups,6,50,w-12,h-68-$('legend').offsetHeight)
 }
 let hovered=null
 // Fan out from the source rim with a single bend. Short branches stay shallow.
@@ -1035,6 +1120,63 @@ function comet(c,circle,path,f,col,text,target,travel){
  hits.push({x,y,w:7,h:7,action:true,text})
 }
 
+function sessionTip(n){
+ const level=n.depth===1?'Top level · No recorded parent':n.depth===2?'Subagent · Level 2':
+  n.depth?'Nested subagent · Level '+n.depth:'Unknown level · '+n.reason
+ const lines=[name(n.id)+' · '+level+modelDetails(n)]
+ if(!device.hidden)lines.push(deviceMenu.title(agents[n.id][4]))
+ if(n.parent)lines.push('Parent  '+name(n.parent.id))
+ if(n.children.length)lines.push('Direct subagents  '+n.children.length)
+ if(n.usage){
+  const {own,members}=n.usage
+  const field=$('branchMetric').value
+  if(members>1)lines.push('Branch · '+measureTip(n.branchMeasure,field)+' · '+shareLabel(n.branchMeasure))
+  lines.push('Session · '+measureTip({value:metricValue(own,graphMetric(field))},field))
+  lines.push(exactNumber(own.events)+' events · '+exactNumber(own.tools)+' tool calls'+(own.samples?' · '+usageText(own.tokens)+' tokens':''))
+  const top=topPurposes(own).slice(0,2)
+  if(top.length)lines.push(top.map(([p,count])=>p+' '+count).join(' · '))
+ }else lines.push(exactNumber(n.count)+(n.count===1?' event':' events'))
+ lines.push('Last activity  '+date(n.lastAt)+' '+clock(n.lastAt))
+ if(!guestView)lines.push(n.p,n.id.split('/')[0])
+ return lines.join('\n')
+}
+
+// Static links are evidence of delegation. Only actual events get comets.
+function drawTree(c){
+ const id=branchView.highlight||hovered?.id
+ const focus=id&&layout.find(n=>!n.model&&n.id===id)
+ highlightBranch(focus)
+ const branch=new Set()
+ if(focus){
+  branch.add(focus)
+  for(const n of branch)for(const child of n.children)branch.add(child)
+  for(let n=focus.parent;n;n=n.parent)branch.add(n)
+ }
+ for(const n of layout)for(const {rx,ry,depth} of n.orbits||[]){
+  c.beginPath();c.ellipse(n.x,n.y,rx,ry,0,0,Math.PI*2)
+  c.strokeStyle=depthColors[depth]+'36';c.lineWidth=1
+  c.setLineDash(depth?[]:[3,5]);c.stroke();c.setLineDash([])
+ }
+ for(const n of layout){
+  if(!n.parent)continue
+  const a=expanded.has(n.parent.family)?n.parent:n.parent.hub
+  if(a===n.hub||!Number.isFinite(a.x))continue
+  const lit=branch.has(n)&&branch.has(n.parent)
+  c.save()
+  c.globalAlpha=Math.min(a.opacity,n.opacity)*(lit?.88:focus?.055:.27)
+  c.lineWidth=lit?1.75:1
+  c.strokeStyle=n.col
+  c.beginPath();c.moveTo(a.x,a.y)
+  if(a.hub===n.hub){
+   // Start radially, then fan out into the child's sector.
+   const bend=Math.min(.52,Math.hypot(n.x-a.x,n.y-a.y)/Math.max(1,Math.hypot(a.x-n.hub.x,a.y-n.hub.y))*.38)
+   c.quadraticCurveTo(a.x+(a.x-n.hub.x)*bend,a.y+(a.y-n.hub.y)*bend,n.x,n.y)
+  }else c.lineTo(n.x,n.y)
+  c.stroke();c.restore()
+ }
+ return {branch,focus}
+}
+
 function draw(){
  const [c,w,h]=canvas('graph')
  const z=state.zoom
@@ -1063,33 +1205,47 @@ function draw(){
   c.shadowBlur=0
   if(action)hits.push({x,y,w:7,h:7,text:action,action:true})
  }
- for(const n of layout)for(const [rx,ry] of n.orbits||[]){
-  c.beginPath();c.ellipse(n.x,n.y,rx,ry,0,0,Math.PI*2)
-  c.strokeStyle=n.col+'28';c.lineWidth=1;c.stroke()
- }
- for(const {from:a,to:b,col,weight,membership,pulses,kind,messages=[]} of links){
-  const active=messages.some(t=>pulseAge(t)<duration)||pulses?.some(p=>pulseAge(p.t)<duration)
+ const {branch,focus}=state.agent?{branch:new Set()}:drawTree(c)
+ const field=$('branchMetric').value
+ const captions=[]
+ for(const {from:a,to:b,col,weight,pulses,kind,messages=[]} of links){
+  const active=messages.some(t=>pulseAge(t)<duration)||Boolean(pulses?.some(p=>pulseAge(p.t)<duration))
   const focus=hovered?.id&&(hovered.id===a.id||hovered.id===b.id)
-  if(membership&&hovered?.id!==b.id)continue
+  if(!pulses&&!active&&!state.agent&&kind!=='dispatch')continue
   if(pulses)b.wire=(ctx,end)=>route(ctx,a,end,col,false,false,false,.85)
-  const path=route(c,a,b,col,active,focus,layout.length>10&&!pulses,weight?1:(pulses ? .85 : 0))
+  const path=route(c,a,b,col,active,focus,layout.length>10&&!pulses&&kind!=='dispatch',weight?1:.85)
   if(active)activity(c,a,col,pulseAge(messages.at(-1)??pulses.at(-1).t)/duration)
   for(const p of pulses||[])comet(c,circle,path,pulseAge(p.t)/duration,palette.Action,p.action+' → '+b.label,b,duration)
-  if(flowNames[kind]&&(active||focus))flowMark(c,path,kind,col,active)
-  for(const t of messages)comet(c,circle,path,pulseAge(t)/duration,col,clock(t),b,duration)
+  if(flowNames[kind]&&(active||focus||kind==='dispatch')){
+   const [x,y]=path(.5)
+   const caption=active&&!captions.some(([px,py])=>Math.abs(px-x)<78&&Math.abs(py-y)<41)
+   if(caption)captions.push([x,y])
+   flowMark(c,path,kind,col,caption)
+  }
+  for(const t of messages){
+   const info=(flowNames[kind]||'Activity')+' · '+clock(t)+'\n'+(a.model?a.id:name(a.id))+' → '+(b.model?b.id:name(b.id))
+   comet(c,circle,path,pulseAge(t)/duration,col,info,b,duration)
+  }
  }
  for(const n of layout){
   for(const child of n.satellites){
    c.globalAlpha=child.opacity
    objectIcon(c,child)
   }
-  c.globalAlpha=n.opacity
   const {x,y,r,col}=n
+  const recent=Math.exp(-Math.max(0,objectClock()-n.lastAt)/(duration*2))
+  const lit=branch.has(n)
+  const opacity=n.opacity*(branch.size&&!lit&&!n.model ? .37 : 1)
+  c.globalAlpha=opacity*(n.model||lit?1:.16+.84*recent)
   const glow=c.createRadialGradient(x,y,0,x,y,r*2.4)
-  glow.addColorStop(0,col+'47');glow.addColorStop(1,col+'00')
+  glow.addColorStop(0,col+(n.model?'47':'92'));glow.addColorStop(1,col+'00')
   circle(x,y,r*2.4,glow)
   circle(x,y,r*1.26,null,col+'55')
+  c.globalAlpha=opacity*(n.model||lit?1:.67+.33*recent)
+  c.lineWidth=lit?1.9:1
+  if(n.depth===0)c.setLineDash([3,3])
   circle(x,y,r,'#0c1827',col)
+  c.lineWidth=1;c.setLineDash([])
   circle(x,y,r*.88,col+'1a')
   for(const t of n.failed||[])failedPulse(c,n,pulseAge(t)/duration)
   for(const pulse of n.unresolved){
@@ -1106,16 +1262,14 @@ function draw(){
    c.globalAlpha=1
    particle(x+Math.cos(angle)*orbit,y+Math.sin(angle)*orbit,palette.Action,pulse.action)
   }
-  c.globalAlpha=n.opacity
-  if(r>10){
+  c.globalAlpha=opacity
+  if(n.measure)drawMeasure(c,n,focus,field,label)
+  else if(r*z>10){
    c.font='600 '+Math.max(10,r*.62)+'px -apple-system,sans-serif'
    c.textAlign='center';c.fillStyle='#f3faff';c.fillText(n.count,x,y+r*.2,r*1.6)
   }
   if(n.model){
    const open=expanded.has(n.id)
-   const title=n.id+'  '+(open?'−':'+')
-   label(title,x,y+r+20,col,'600 14px',132)
-   label(n.sessions.length+(n.sessions.length===1?' session':' sessions'),x,y+r+38,'#b3c6de','12px',120)
    if(n.internal){
     circle(x,y,r*1.12,null,'#ffbd7588')
     for(const t of n.internalTimes||[]){
@@ -1125,16 +1279,20 @@ function draw(){
      circle(x+Math.cos(angle)*r*1.12,y+Math.sin(angle)*r*1.12,3,'#ffbd75')
     }
    }
-   const text=n.id+' · '+n.count+' events\n'+n.sessions.length+(n.sessions.length===1?' session':' sessions')+(n.internal?' · Internal messages '+n.internal+'×':'')+statsFor(n.id)+'\nClick to '+(open?'collapse':'expand')
-   hits.push({x,y:y+18,w:Math.max(42,r),h:r+25,id:n.id,model:true,text})
+   const text=n.id+' · '+n.count+' events\n'+measureTip(n.measure,field)+' · '+shareLabel(n.measure)+'\n'+n.sessions.length+(n.sessions.length===1?' session':' sessions')+(n.internal?' · Internal messages '+n.internal+'×':'')+modelDetails(n)+statsFor(n.id)+'\nClick to '+(open?'collapse':'expand')
+   if(hovered?.id===n.id&&!tip.hidden&&tip.textContent!==text)tip.textContent=text
+   hits.push({x,y:y+25,w:Math.max(42,r),h:r+32,id:n.id,model:true,text})
   }else{
-   const title=name(n.id)
-   if((r*z>=12&&layout.length<20)||z>1.6||layout.length<=8)label(layout.length>20&&z<1.3?title.split(' · ').at(-1):title,x,y+r+16,col,'600 11px',Math.min(122,5.8*r))
-   const text=title+' · '+n.count+' events'
-   hits.push({x,y,w:Math.max(r+4,12),h:r+9,id:n.id,p:n.p,text:guestView?text:n.p+'\n'+text+'\n'+n.id.split('/')[0]})
+   if(state.agent&&((r*z>=12&&layout.length<20)||layout.length<=8)){
+    label(name(n.id),x,y+r+16,col,'600 11px',Math.min(122,5.8*r))
+   }
+   const text=n.tip??=sessionTip(n)
+   if(hovered?.id===n.id&&!tip.hidden&&tip.textContent!==text)tip.textContent=text
+   hits.push({x,y,w:Math.max(r+3,8),h:Math.max(r+3,8),id:n.id,p:n.p,text})
   }
  }
  c.globalAlpha=1
+ if(!state.agent)drawRanks(c,layout,branch,hits,w,h,$('legend').offsetHeight)
  if(!layout.length)label('No events in this time range',w/2,h/2,'#aabbcf')
  c.restore()
 }
@@ -1142,6 +1300,15 @@ function hit(e){
  const w=$('graph').clientWidth,h=$('graph').clientHeight
  const x=(e.offsetX-w/2-state.x)/state.zoom+w/2,y=(e.offsetY-h/2-state.y)/state.zoom+h/2
  const near=n=>Math.abs(n.x-x)<=n.w&&Math.abs(n.y-y)<=n.h
+ if(!purposeMode){
+  let closest,distance=Infinity
+  for(const n of hits){
+   if(!n.id||n.model||n.branchLabel||!near(n))continue
+   const d=Math.hypot(n.x-x,n.y-y)
+   if(d<=n.w&&d<distance){closest=n;distance=d}
+  }
+  if(closest)return closest
+ }
  return hits.find(n=>n.action&&near(n))||[...hits].reverse().find(near)
 }
 const graph=$('graph')
@@ -1158,8 +1325,18 @@ graph.onpointermove=e=>{
  tip.hidden=!target
  if(target){
   tip.textContent=target.text
-  tip.style.left=Math.max(5,Math.min(e.offsetX+14,graph.clientWidth-tip.offsetWidth-6))+'px'
-  tip.style.top=Math.max(5,Math.min(e.offsetY+12,graph.clientHeight-tip.offsetHeight-8))+'px'
+  tip.classList.toggle('measureTip',!purposeMode&&!state.agent&&Boolean(target.id))
+  const width=graph.clientWidth,height=graph.clientHeight,tw=tip.offsetWidth,th=tip.offsetHeight
+  let left=e.offsetX+14,top=e.offsetY+12
+  if(tip.classList.contains('measureTip')){
+   if(left+tw>width-6)left=e.offsetX-tw-14
+   // Use the opposite edge on compact screens, leaving the selected dot and
+   // the center readout visible even when the pointer is on an inner orbit.
+   if(width<800||left<0)top=e.offsetY<height/2?height-th-8:6
+   else if(top+th>height-8)top=e.offsetY-th-12
+  }
+  tip.style.left=Math.max(5,Math.min(left,width-tw-6))+'px'
+  tip.style.top=Math.max(5,Math.min(top,height-th-8))+'px'
  }
 }
 graph.onpointerup=e=>{
@@ -1169,6 +1346,7 @@ graph.onpointerup=e=>{
  const target=hit(e)
  if(!click||!target)return
  if(target.action)return
+ if(target.branchLabel&&!branchView.id)return inspectBranch(target.id)
  if(target.object){seek(target.t);return}
  if(target.purpose){
   changePurpose(chosen?'':target.purpose)
@@ -1179,12 +1357,12 @@ graph.onpointerup=e=>{
   if(expanded.has(target.id)){expanded.delete(target.id);if(!expanded.size)changeView(true)}
   else expanded.add(target.id)
   resetMap()
- }else select(target.p,target.id)
+ }else select(state.project,target.id)
 }
 graph.onpointercancel=()=>{drag=null}
 graph.onpointerleave=()=>{tip.hidden=true;hovered=null}
 $('speed').onchange=()=>{landings=[];dirty=true}
-window.onresize=()=>{dirty=true}
+new ResizeObserver(()=>{dirty=true}).observe(graph)
 function frame(t){
  const dt=Math.min(100,t-lastTick);lastTick=t
  if(all.length){
@@ -1254,7 +1432,7 @@ async function boot(){
  try{
   const [response,{mountCloud}]=await Promise.all([
    fetch('./firebase-config.json',{cache:'no-store',signal:AbortSignal.timeout(5000)}),
-   import('./cloud.mjs?v=6-sources')
+   import('./cloud.mjs?v=9')
   ])
   const config=response.ok?await response.json():null
   if(!config?.projectId||!config.apiKey||!config.appId||config.authDomain!==config.projectId+'.firebaseapp.com')

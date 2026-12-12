@@ -1,3 +1,4 @@
+import {restoreModels} from './model-ids.mjs?v=2'
 import {subscribePublic} from './public-feed.mjs?v=2'
 
 // The viewer is read-only. Only the local collector writes to Firestore.
@@ -22,7 +23,13 @@ export function decodeBatch(doc){
  if(!families.has(s?.family)||!validId(s.id)||typeof s.project!=='string'||s.project.length>80)return null
  if(![s.role,s.parent].every(v=>v===''||validId(v)))return null
  if(!Array.isArray(s.rows)||!s.rows.length||s.rows.length>100||!s.rows.every(r=>validRow(r,s.id)&&r[0]>=data.fromMs&&r[0]<=data.toMs))return null
- return {family:s.family,id:s.id,role:s.role,parent:s.parent,project:s.project,rows:s.rows}
+ restoreModels(s)
+ const session={family:s.family,id:s.id,role:s.role,parent:s.parent,project:s.project,rows:s.rows}
+ if(validId(s.deviceId)){
+  session.deviceId=s.deviceId
+  if(['Mac','Win','Linux'].includes(s.devicePlatform))session.devicePlatform=s.devicePlatform
+ }
+ return session
 }
 
 // Replace by document ID, since a tail batch can gain events or usage after arrival.

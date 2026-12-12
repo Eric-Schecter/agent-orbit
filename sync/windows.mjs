@@ -1,10 +1,11 @@
 import {spawn} from 'node:child_process'
-import {createHash} from 'node:crypto'
+import {relayKey} from './device-id.mjs'
 import {mkdir,readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
 import {gunzipSync} from 'node:zlib'
 import {savePrivate,uploadSession} from './firestore.mjs'
+import {restoreModels} from '../docs/model-ids.mjs'
 
 export function windowsHost(args){
  const at=args.indexOf('--windows')
@@ -31,8 +32,9 @@ export function decodeSource(line){
    if(!Array.isArray(r)||r.length!==10||r[1]!==id||!Array.isArray(r[5])||
     r[5].some(o=>!(/^(File-[a-f0-9]{8}(\.[a-z0-9]+)?|Terminal [a-f0-9]{8})$/.test(o.label))))
     throw Error('Invalid source event')
-   rows.push(r)
   }
+  restoreModels(part)
+  rows.push(...part.rows)
  }
  return {family,id,role,parent,project,rows}
 }
@@ -63,11 +65,11 @@ export async function receiveWindows(host,options,onCheckpoint,once=false){
     continue
    }
    const s=decodeSource(line)
-   const key=createHash('sha256').update('windows/v1/'+s.family+'/'+s.id).digest('hex')
+   const key=relayKey(s)
    const file=join(dir,key)
    const existing=await readFile(file,'utf8').catch(e=>{if(e.code!=='ENOENT')throw e})
    if(existing!==JSON.stringify(s)){
-    writes+=await uploadSession(s,options)
+    writes+=await uploadSession({...s,key},options)
     await savePrivate(file,s)
     onCheckpoint?.(key)
    }

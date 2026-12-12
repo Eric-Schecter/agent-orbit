@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto'
+import {addModel} from '../docs/model-ids.mjs'
 
 // Public vocabulary only. Never copy through an arbitrary event, tool, object or usage map.
 const families = new Set(['Codex', 'Claude', 'Gemini', 'OpenCode', 'CodeBuddy', 'DeepSeek Harness'])
@@ -52,8 +53,11 @@ function objects(items, alias) {
 
 // Preserve file order so new calls only change the tail. Usage can arrive later.
 // The reader may also report a fork containing copies of earlier calls.
-export function pack(session, secret) {
+export function pack(session, secret, deviceId, platform) {
   if (typeof secret !== 'string' || secret.length < 32) throw Error('A private device key is required')
+  if (deviceId !== undefined && (typeof deviceId !== 'string' || !/^[0-9a-f]{24}$/.test(deviceId)))
+    throw Error('Invalid device alias')
+  const devicePlatform = deviceId && ['Mac','Win','Linux'].includes(platform) ? platform : undefined
   if (!families.has(session?.family) || !validId(session.id) || !Array.isArray(session.rows))
     throw Error('Invalid session')
   const {family} = session
@@ -66,28 +70,30 @@ export function pack(session, secret) {
   const parent = identity(session.parent)
   const project = 'Project ' + alias('project',typeof session.project === 'string' ? session.project : '').slice(0,8)
   const batches = []
-  let rows = [], objectCount = 0
+  let part = {rows:[]}, objectCount = 0
   function flush() {
+    const {rows} = part
     if (!rows.length) return
     const times = rows.map(row => row[0])
-    const payload = JSON.stringify({family,id,role,parent,project,rows})
+    const payload = JSON.stringify({family,id,role,parent,project,...part,deviceId,devicePlatform})
     if (Buffer.byteLength(payload) > 200 * 1024) throw Error('Event batch too large')
     batches.push({id:hash('batch',session.id,batches.length),fromMs:Math.min(...times),toMs:Math.max(...times),payload})
-    rows = []
+    part = {rows:[]}
     objectCount = 0
   }
   for (const [i,row] of session.rows.entries()) {
     if (!Array.isArray(row) || !count(row[0]) || row[0] > 8640000000000000 || !kinds.has(row[2]))
       throw Error('Invalid event')
     const items = objects(row[5],alias)
-    if (rows.length >= 100 || objectCount + items.length > 1200) flush()
+    if (part.rows.length >= 100 || objectCount + items.length > 1200) flush()
     objectCount += items.length
     const dest = row[3] === 'root' ? 'root' : identity(row[3])
     const tool = row[2] === 'session' ? family : tools.has(row[4]) ? row[4] : 'tool'
     const purpose = purposes.has(row[6]) ? row[6] : 'Other'
     const call = typeof row[9] === 'string' && row[9] ? alias('call',row[9]) : alias('offset',id,i)
     const detail = purpose === 'Scripts' && interpreters.has(row[7]) ? row[7] : ''
-    rows.push([row[0],id,row[2],dest,tool,items,purpose,detail,usage(row[8],alias),call])
+    part.rows.push([row[0],id,row[2],dest,tool,items,purpose,detail,usage(row[8],alias),call])
+    addModel(part,row[10])
   }
   flush()
   return batches

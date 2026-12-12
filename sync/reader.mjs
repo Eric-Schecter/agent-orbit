@@ -8,6 +8,7 @@ import vm from 'node:vm'
 import {portableZstd} from './portable-zstd.mjs'
 export {portableZstd}
 import {extraSources} from './extra-sources.mjs'
+import {modelLabel,modelVersion} from '../docs/model-ids.mjs'
 import * as zlib from 'node:zlib'
 
 const scripts=['codex-worker','adapters'].map(name=>new vm.Script(
@@ -16,7 +17,7 @@ const scripts=['codex-worker','adapters'].map(name=>new vm.Script(
 // The browser starts one worker per family. Keep its mutable matchers isolated
 // when a history pass and a live pass are running at the same time.
 function makeParser(family){
- const ctx=vm.createContext({onmessage:null,TextDecoder,Uint8Array,setTimeout})
+ const ctx=vm.createContext({onmessage:null,modelLabel,TextDecoder,Uint8Array,setTimeout})
  for(const script of scripts)script.runInContext(ctx)
  ctx.header=vm.runInContext('family='+JSON.stringify(family)+'; codexHeader',ctx)
  return ctx
@@ -92,12 +93,14 @@ async function changed(entry){
   const now=await fd.stat()
   if(!now.isFile())return
   const file=snapshot(fd,now,basename(path))
-  const append=s&&!archive&&now.ino===s.ino&&now.size>s.size&&await parser.marker(file,s.size)===s.marker
+  // Leave unchanged historical files alone. Re-read an old active file once
+  // on its next change so a mid-turn append has its original model context.
+  const append=s?.modelVersion===modelVersion&&!archive&&now.ino===s.ino&&now.size>s.size&&await parser.marker(file,s.size)===s.marker
   if(!append){
    const stem=file.name.replace(/\.jsonl?(\.zst)?$/,'')
    const id=family==='Codex'?stem.slice(-36):stem+'@'+family
    const project=family==='Gemini'&&basename(dirname(path))==='chats'?basename(dirname(dirname(path))):family
-   s={family,id,project,parent:'',role:'',rows:[],pending:[],offset:0}
+   s={family,id,project,parent:'',role:'',rows:[],pending:[],offset:0,modelVersion}
   }
   if(family==='Codex'){
    let stream=file.slice(s.offset).stream()

@@ -2,6 +2,7 @@ import {createHash, randomBytes, randomUUID} from 'node:crypto'
 import {mkdir, readFile, rename, writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {pack} from './pack.mjs'
+import {deviceId,devicePlatform,sourceOf} from './device-id.mjs'
 
 export async function savePrivate(path,value){
  const tmp=path+'.'+randomUUID()
@@ -88,7 +89,8 @@ export const publicStore=(projectId,token,send=post)=>collectionWriter(projectId
 export const legacyPublicStore=(projectId,token,send=post)=>collectionWriter(projectId,token,send,'orbitPublicV1')
 
 export async function uploadSession(session,{dir,secret,commit}){
- const batches=pack(session,secret)
+ const source=sourceOf(session.key,session)
+ const batches=pack(session,secret,deviceId(secret,'private',source),devicePlatform(source))
  if(!batches.length)return 0
  const index=join(dir,'sent-v1')
  await mkdir(index,{recursive:true,mode:0o700})
@@ -97,7 +99,16 @@ export async function uploadSession(session,{dir,secret,commit}){
  const next={},pending=[]
  for(const b of batches){
   next[b.id]=createHash('sha256').update(b.payload).digest('hex')
-  if(previous[b.id]!==next[b.id])pending.push(b)
+  if(previous[b.id]===next[b.id])continue
+  // Both pre-ID and ID-only receipts remain valid until the data changes.
+  if(previous[b.id]){
+   const legacy=JSON.parse(b.payload)
+   delete legacy.devicePlatform
+   if(previous[b.id]===createHash('sha256').update(JSON.stringify(legacy)).digest('hex'))continue
+   delete legacy.deviceId
+   if(previous[b.id]===createHash('sha256').update(JSON.stringify(legacy)).digest('hex'))continue
+  }
+  pending.push(b)
  }
  // Remember each acknowledged commit, so a later outage or quota error does not
  // consume more writes by resending the start of a long session on retry.
