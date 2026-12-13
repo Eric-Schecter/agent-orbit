@@ -20,7 +20,7 @@ assert.equal(modelLabel('deepseek-flash-private'),'')
 const time=Date.UTC(2026,0,31,12,30),secret='x'.repeat(64)
 const usage={input:130,output:30,total:160,cached:85,reasoning:8,private:'secret-sample'}
 const batches=[]
-for(const family of ['OpenCode','CodeBuddy','DeepSeek Harness','Codex','Claude','Gemini']){
+for(const family of ['Antigravity','OpenCode','CodeBuddy','DeepSeek Harness','Codex','Claude','Gemini']){
  const s=newSession(family,'private-id','/private-path/demo')
  addTurn(s,{time,id:'first',calls:[],usage})
  const calls=[{id:'a',name:'shell',args:{command:'git status private-command'}},
@@ -40,7 +40,7 @@ for(const family of ['OpenCode','CodeBuddy','DeepSeek Harness','Codex','Claude',
 }
 const [page]=hourPages(Math.floor(time/hourMs),batches,secret)
 const parts=JSON.parse(gunzipSync(Buffer.from(page.payload.slice(3),'base64')))
-assert.equal(parts.length,6)
+assert.equal(parts.length,7)
 assert.doesNotMatch(JSON.stringify(parts),/private-|secret-sample|file\.js|git status/)
 for(const part of parts)assert(decodeBatch({data:()=>({...page,payload:JSON.stringify(part)})}))
 

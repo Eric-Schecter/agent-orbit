@@ -3,7 +3,10 @@ import {openCodeSessions,openCodeStamp} from './opencode.mjs'
 import {codeBuddySessions,codeBuddyStamp} from './codebuddy.mjs'
 import {harnessSessions,harnessStamp} from './harness.mjs'
 
+import {antigravityStamp,antigravitySessions} from './antigravity.mjs'
+
 const readers=[
+ ['Antigravity',antigravityStamp,antigravitySessions],
  ['OpenCode',openCodeStamp,openCodeSessions],
  ['CodeBuddy',codeBuddyStamp,codeBuddySessions],
  ['DeepSeek Harness',harnessStamp,harnessSessions]

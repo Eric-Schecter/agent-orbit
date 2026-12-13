@@ -2,7 +2,7 @@
 
 Watch coding agents work, follow delegations and replay a session to see where tokens went.
 
-[Open the live dashboard](https://eric-schecter.github.io/agent-orbit/) · [Use local folders](https://eric-schecter.github.io/agent-orbit/?local) · [Collector setup and privacy](guide/setup.md)
+[Open the live dashboard](https://eric-schecter.github.io/agent-orbit/) · [Use local folders](https://eric-schecter.github.io/agent-orbit/?local)
 
 ![Public replay showing Codex and DeepSeek Harness activity, token usage and the event timeline](guide/replay.png)
 
@@ -23,7 +23,7 @@ flowchart LR
 
 GitHub Pages serves the interface. The collector keeps prompts, replies, raw commands and file paths off the feed. Public activity can be copied while available. Only the owner can filter by device.
 
-**Local mode** reads Codex, Claude Code and Gemini CLI folders in desktop Chrome or Edge without uploading logs. **Collector mode** also supports OpenCode, CodeBuddy and DeepSeek Harness.
+**Local mode** reads Codex, Claude Code and Gemini CLI folders in desktop Chrome or Edge without uploading logs. **Collector mode** also supports OpenCode, CodeBuddy, DeepSeek Harness and Antigravity.
 
 ## Development
 

@@ -39,6 +39,8 @@ New private events include device tags automatically. To label older sessions, k
 
 ### Additional automatic sources
 
+Antigravity uses SQLite step metadata in `~/.gemini/antigravity/conversations`. The collector skips step payloads and counts shared response usage once. Model names are unavailable for this source.
+
 The background collector also reads OpenCode (`~/.local/share/opencode/opencode.db` or the XDG data directory), CodeBuddy (`~/.codebuddy/projects` and `~/.codebuddy/sessions`) and DeepSeek Harness (`~/.dsh/sessions` or the configured `DSH_HOME/sessions`). These sources use the collector, outside the browser folder picker.
 
 Each tool call is an event. Calls in one response share a single usage group. A billed response without a tool call appears as one reply. A session with no calls or reported usage can show a start without token counts. The reader ignores copied Harness history and uses OpenCode message usage without adding session totals.
