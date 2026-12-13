@@ -6,7 +6,7 @@ Watch coding agents work, follow delegations and replay a session to see where t
 
 ![Public replay showing Codex and DeepSeek Harness activity, token usage and the event timeline](guide/replay.png)
 
-In this replay, DeepSeek Harness is running a script. Select an agent to inspect its sessions, or select a purpose to see the objects involved. Drag the timeline to revisit a moment. Switch **Events ⇄** to compare activity with token usage. Several tool calls can share one usage report.
+In this replay, DeepSeek Harness is running a script. Select an agent to inspect its sessions, or select a purpose to see the objects involved. Drag the timeline to revisit a moment. Bars show event counts and the green line shows token usage. Each has its own scale. Several tool calls can share one usage report.
 
 ## How it works
 

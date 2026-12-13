@@ -734,7 +734,7 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
   positions.clear();previousTopology='';statsFor=()=>''
   tip.textContent=''
   $('detail').hidden=true;$('legend').style.display='none'
-  for(const id of ['stats','feed','range','tokenSum','cacheHit','date','clock','barTime','barEvents','barTokens','barCache'])$(id).replaceChildren()
+  for(const id of ['stats','feed','range','tokenSum','cacheHit','date','clock','eventPeak','tokenPeak','barTime','barEvents','barTokens','barCache'])$(id).replaceChildren()
   barData=null;hideBar()
   for(const id of ['graph','bars'])canvas(id)
   select()
@@ -868,13 +868,33 @@ function timeline(){
   barData={rows,from:start,to:end,bins:timelineBins(rows,start,end,n)}
  const stats=barData.bins
  showBar()
- const bins=stats.map(b=>byTokens?b.total:b.count)
- const peak=Math.max(1,...bins),ratio=(state.time-start)/(end-start)
- bins.forEach((v,i)=>{
-  const height=v?4+Math.sqrt(v/peak)*(h-10):2
-  c.fillStyle=!byTokens&&stats[i].link?'#ffbe77':(i/n<=ratio?(byTokens?'#52d8b1':'#5ba7d6'):'#34485e')
-  c.fillRect(i*w/n,h-height,3,height)
- })
+ const ratio=(state.time-start)/(end-start),step=w/n
+ const events=Math.max(...stats.map(b=>b.count)),tokens=Math.max(...stats.map(b=>b.total))
+ $('eventPeak').textContent='0–'+usageText(events)
+ $('tokenPeak').textContent=stats.some(b=>b.samples)?'0–'+usageText(tokens):'Unavailable'
+ const y=h-2,span=h-6
+ for(const [i,b] of stats.entries()){
+  const height=b.count?Math.max(2,span*b.count/events):1
+  c.fillStyle=!b.count?'#30455c':b.link?'#ffbe77':i/n<=ratio?'#5ba7d6':'#34485e'
+  c.fillRect((i+.5)*step-1.5,y-height,3,height)
+ }
+ // Both series share bin centers. Missing usage is a gap, not a zero.
+ if(tokens){
+  c.save()
+  c.lineJoin='round';c.lineCap='round'
+  c.beginPath()
+  let connected=false
+  for(const [i,b] of stats.entries()){
+   if(b.count&&!b.samples){connected=false;continue}
+   const x=(i+.5)*step,level=y-span*b.total/tokens
+   if(!connected)c.moveTo(x,level)
+   c.lineTo(x,level)
+   connected=true
+  }
+  c.strokeStyle='#081821';c.lineWidth=3.5;c.stroke()
+  c.strokeStyle='#63ebbf';c.lineWidth=1.6;c.stroke()
+  c.restore()
+ }
  c.fillStyle='#bdeaff';c.fillRect(Math.min(w-2,ratio*w),0,2,h)
  $('range').replaceChildren()
  const ticks=w>570?5:2

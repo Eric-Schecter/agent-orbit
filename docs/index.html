@@ -17,7 +17,7 @@ main{width:94%;margin:auto;display:grid;grid-template-rows:auto minmax(390px,1fr
 .stage{position:relative;container-type:inline-size}canvas{display:block;width:100%;height:100%}.stage canvas{position:absolute;inset:0}
 .overlay{position:absolute;pointer-events:none;inset:16px 4px auto;display:flex;gap:12px;align-items:center}h2{font-size:15px;font-weight:550;margin:0}.legend{position:absolute;bottom:18px;left:22px;gap:18px;pointer-events:none}.legend span{display:flex;align-items:center;gap:7px}
 aside{display:flex;flex-direction:column;min-height:0}.feedhead{padding:17px 16px;border-bottom:1px solid var(--line)}#filter{font-size:12px;padding:5px 7px}#feed{overflow:auto;scrollbar-width:thin;flex:1}#feed button{text-align:left;width:100%;display:grid;grid-template-columns:8px 1fr auto;gap:9px;align-items:center;padding:14px 16px;background:transparent;border:0;border-bottom:1px solid #8fb5e012;border-radius:0;font-size:13px}#feed button:hover{background:#76baff0b}#feed button:first-child{background:linear-gradient(90deg,#71bfff0f,transparent)}#feed strong{font-weight:500;overflow-wrap:anywhere}#feed small{grid-column:2/4;overflow-wrap:anywhere}time,#clock,#range{font-family:ui-monospace,monospace;font-variant-numeric:tabular-nums}time{color:#8698b2;font-size:11px}.empty{padding:22px;color:var(--muted);line-height:1.8}
-.timeline{padding:8px 0 0}.controls{gap:10px}#play{background:#83d6ff;border:0;color:#0a1c2a;border-radius:50%;height:36px;width:36px;padding:0;font-size:16px}#clock{font-size:18px}#date{margin-left:7px}#speed{font-size:12px;padding:7px 9px}#track{height:52px;position:relative;margin:8px 0 4px}#seek{touch-action:none;position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:ew-resize}#range{font-size:11px;color:#92a3bc}
+.timeline{padding:8px 0 0}.controls{gap:10px}#play{background:#83d6ff;border:0;color:#0a1c2a;border-radius:50%;height:36px;width:36px;padding:0;font-size:16px}#clock{font-size:18px}#date{margin-left:7px}#speed{font-size:12px;padding:7px 9px}#track{height:70px;position:relative;margin:8px 0 4px}#seek{touch-action:none;position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:ew-resize}#range{font-size:11px;color:#92a3bc}
 #detail{pointer-events:auto;padding:5px 9px;background:#172337;border-color:#394e65;font-size:12px}
 #detail:hover{border-color:#63819e}
 #detail::before{content:'←';margin-right:6px;color:var(--blue)}
@@ -69,7 +69,13 @@ aside{display:flex;flex-direction:column;min-height:0}.feedhead{padding:17px 16p
 .usageTrack i:first-child,.usageKey span:first-of-type:before{background:#69baff}
 .usageTrack i:nth-child(2),.usageKey span:nth-of-type(2):before{background:#9187d7}
 .usageTrack i:last-child,.usageKey span:last-child:before{background:#52d8b1}
-#tokenMode[aria-pressed=true]{background:#184339;color:#82efd0}
+.timelineKey{display:flex;align-items:center;gap:16px;font-size:11px;color:#a6bbd4;flex-wrap:wrap;row-gap:4px}
+.timelineKey span{display:flex;align-items:center;gap:6px}
+.timelineKey span:before{content:"";width:10px;height:9px;background:repeating-linear-gradient(90deg,#68afe1 0 3px,transparent 3px 5px)}
+.timelineKey .linked:before{background:#ffbe77;width:4px}
+.timelineKey .tokens:before{background:#63ebbf;height:2px;width:15px}
+.timelineKey b{font-weight:500;color:#d2e2ee;font-variant-numeric:tabular-nums}
+@media(max-width:520px){.timelineKey{gap:9px;font-size:10px}}
 select,select#project,select#speed,select#filter,select#rangeSelect,select#device{
  appearance:none;-webkit-appearance:none;padding-right:32px;padding-left:10px;
  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1h8L5 5Z' fill='%23b2c6df'/%3E%3C/svg%3E");
@@ -254,7 +260,7 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 <header id="toolbar">
 <div class="brand"><svg width="33" height="33" viewBox="0 0 36 36" fill="none" stroke="#7ed7ff" stroke-width="1.6"><circle cx="18" cy="18" r="12"/><ellipse cx="18" cy="18" rx="17" ry="6" transform="rotate(-36 18 18)"/><circle cx="28" cy="10" r="3" fill="#a6e5ff"/><circle cx="18" cy="18" r="3" fill="#7ed7ff"/></svg>Orbit <small>Agent Monitor</small></div>
 <nav><button id="history">Replay</button><button id="live" class="on">Live</button></nav>
-<div class="controls"><button id="play" aria-label="Play or pause">Ⅱ</button><select id="speed" aria-label="Playback speed"><option>1×</option><option selected>4×</option><option>16×</option><option>64×</option><option>256×</option></select><button id="tokenMode" aria-pressed="false" title="Switch between event counts and token usage">Events ⇄</button><small id="date"></small><span id="clock"></span></div>
+<div class="controls"><button id="play" aria-label="Play or pause">Ⅱ</button><select id="speed" aria-label="Playback speed"><option>1×</option><option selected>4×</option><option>16×</option><option>64×</option><option>256×</option></select><small id="date"></small><span id="clock"></span></div>
 <button id="manage" class="connect">Sources</button><div id="health">Loading…</div>
 </header>
 <div id="landing">
@@ -337,6 +343,7 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
  <div class="empty" id="noUsage">No recorded token usage for this selection.</div></div>
 </section>
 <section class="timeline">
+<div class="timelineKey" aria-label="Independent scales per time bin"><span>Events <b id="eventPeak"></b></span><span class="linked" title="Event bars containing a recorded destination">With links</span><span class="tokens">Tokens <b id="tokenPeak"></b></span></div>
 <div id="track"><canvas id="bars"></canvas><span id="barGuide" hidden></span><input type="range" min="0" max="100000" id="seek" aria-label="Playback position"></div><div class="row" id="range"></div></section>
 </main>
 <div id="barTip" role="tooltip" hidden>
@@ -346,13 +353,6 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
  <div>Input cache hit rate <b id="barCache"></b></div>
 </div>
 <script>
-const tokenButton=document.getElementById('tokenMode')
-let byTokens=false
-tokenButton.onclick=()=>{
- byTokens=!byTokens
- tokenButton.setAttribute('aria-pressed',String(byTokens))
- tokenButton.textContent=byTokens?'Tokens ⇄':'Events ⇄'
-}
 function tokenMeter(row,u,max,selected=false){
  const box=document.createElement('div')
  box.className='usage'
@@ -437,7 +437,7 @@ window.addEventListener('hashchange',clearLegacyRoute)
 <script src="./branches.js?v=6"></script>
 <script src="./branch-graph.js?v=4"></script>
 <script src="./devices.js?v=4"></script>
-<script src="./network.js?v=cloud32-titles"></script>
+<script src="./network.js?v=cloud33-combined"></script>
 <script src="./models.js?v=1"></script>
 </body>
 </html>
