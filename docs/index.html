@@ -17,7 +17,7 @@ main{width:94%;margin:auto;display:grid;grid-template-rows:auto minmax(390px,1fr
 .stage{position:relative;container-type:inline-size}canvas{display:block;width:100%;height:100%}.stage canvas{position:absolute;inset:0}
 .overlay{position:absolute;pointer-events:none;inset:16px 4px auto;display:flex;gap:12px;align-items:center}h2{font-size:15px;font-weight:550;margin:0}.legend{position:absolute;bottom:18px;left:22px;gap:18px;pointer-events:none}.legend span{display:flex;align-items:center;gap:7px}
 aside{display:flex;flex-direction:column;min-height:0}.feedhead{padding:17px 16px;border-bottom:1px solid var(--line)}#filter{font-size:12px;padding:5px 7px}#feed{overflow:auto;scrollbar-width:thin;flex:1}#feed button{text-align:left;width:100%;display:grid;grid-template-columns:8px 1fr auto;gap:9px;align-items:center;padding:14px 16px;background:transparent;border:0;border-bottom:1px solid #8fb5e012;border-radius:0;font-size:13px}#feed button:hover{background:#76baff0b}#feed button:first-child{background:linear-gradient(90deg,#71bfff0f,transparent)}#feed strong{font-weight:500;overflow-wrap:anywhere}#feed small{grid-column:2/4;overflow-wrap:anywhere}time,#clock,#range{font-family:ui-monospace,monospace;font-variant-numeric:tabular-nums}time{color:#8698b2;font-size:11px}.empty{padding:22px;color:var(--muted);line-height:1.8}
-.timeline{padding:8px 0 0}.controls{gap:10px}#play{background:#83d6ff;border:0;color:#0a1c2a;border-radius:50%;height:36px;width:36px;padding:0;font-size:16px}#clock{font-size:18px}#date{margin-left:7px}#speed{font-size:12px;padding:7px 9px}#track{height:70px;position:relative;margin:8px 0 4px}#seek{touch-action:none;position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:ew-resize}#range{font-size:11px;color:#92a3bc}
+.timeline{padding:8px 0 0}.controls{gap:10px}#play{background:#83d6ff;border:0;color:#0a1c2a;border-radius:50%;height:36px;width:36px;padding:0;font-size:16px}#clock{font-size:18px}#date{margin-left:7px}#speed{font-size:12px;padding:7px 9px}#track{height:clamp(80px,11vh,110px);position:relative;margin:8px 0 4px}#seek{touch-action:none;position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:ew-resize}#range{font-size:11px;color:#92a3bc}
 #detail{pointer-events:auto;padding:5px 9px;background:#172337;border-color:#394e65;font-size:12px}
 #detail:hover{border-color:#63819e}
 #detail::before{content:'←';margin-right:6px;color:var(--blue)}
@@ -73,7 +73,7 @@ aside{display:flex;flex-direction:column;min-height:0}.feedhead{padding:17px 16p
 .timelineKey span{display:flex;align-items:center;gap:6px}
 .timelineKey span:before{content:"";width:10px;height:9px;background:repeating-linear-gradient(90deg,#68afe1 0 3px,transparent 3px 5px)}
 .timelineKey .linked:before{background:#ffbe77;width:4px}
-.timelineKey .tokens:before{background:#63ebbf;height:2px;width:15px}
+.timelineKey .tokens:before{background:repeating-linear-gradient(90deg,#50d9b2 0 3px,transparent 3px 5px)}
 .timelineKey b{font-weight:500;color:#d2e2ee;font-variant-numeric:tabular-nums}
 @media(max-width:520px){.timelineKey{gap:9px;font-size:10px}}
 select,select#project,select#speed,select#filter,select#rangeSelect,select#device{
@@ -343,7 +343,7 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
  <div class="empty" id="noUsage">No recorded token usage for this selection.</div></div>
 </section>
 <section class="timeline">
-<div class="timelineKey" aria-label="Independent scales per time bin"><span>Events <b id="eventPeak"></b></span><span class="linked" title="Event bars containing a recorded destination">With links</span><span class="tokens">Tokens <b id="tokenPeak"></b></span></div>
+<div class="timelineKey" aria-label="Independent scales per time bin"><span>Events ↑ <b id="eventPeak"></b></span><span class="linked" title="Event bars containing a recorded destination">With links</span><span class="tokens">Tokens ↓ <b id="tokenPeak"></b></span></div>
 <div id="track"><canvas id="bars"></canvas><span id="barGuide" hidden></span><input type="range" min="0" max="100000" id="seek" aria-label="Playback position"></div><div class="row" id="range"></div></section>
 </main>
 <div id="barTip" role="tooltip" hidden>
@@ -437,7 +437,7 @@ window.addEventListener('hashchange',clearLegacyRoute)
 <script src="./branches.js?v=6"></script>
 <script src="./branch-graph.js?v=4"></script>
 <script src="./devices.js?v=4"></script>
-<script src="./network.js?v=cloud33-combined"></script>
+<script src="./network.js?v=cloud34-mirror"></script>
 <script src="./models.js?v=1"></script>
 </body>
 </html>

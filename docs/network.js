@@ -872,28 +872,19 @@ function timeline(){
  const events=Math.max(...stats.map(b=>b.count)),tokens=Math.max(...stats.map(b=>b.total))
  $('eventPeak').textContent='0–'+usageText(events)
  $('tokenPeak').textContent=stats.some(b=>b.samples)?'0–'+usageText(tokens):'Unavailable'
- const y=h-2,span=h-6
+ // Align both measurements on the same time bin, with independent peaks.
+ const mid=Math.floor(h/2),span=mid-4
+ c.fillStyle='#38516a'
+ c.fillRect(0,mid,w,1)
  for(const [i,b] of stats.entries()){
-  const height=b.count?Math.max(2,span*b.count/events):1
-  c.fillStyle=!b.count?'#30455c':b.link?'#ffbe77':i/n<=ratio?'#5ba7d6':'#34485e'
-  c.fillRect((i+.5)*step-1.5,y-height,3,height)
- }
- // Both series share bin centers. Missing usage is a gap, not a zero.
- if(tokens){
-  c.save()
-  c.lineJoin='round';c.lineCap='round'
-  c.beginPath()
-  let connected=false
-  for(const [i,b] of stats.entries()){
-   if(b.count&&!b.samples){connected=false;continue}
-   const x=(i+.5)*step,level=y-span*b.total/tokens
-   if(!connected)c.moveTo(x,level)
-   c.lineTo(x,level)
-   connected=true
-  }
-  c.strokeStyle='#081821';c.lineWidth=3.5;c.stroke()
-  c.strokeStyle='#63ebbf';c.lineWidth=1.6;c.stroke()
-  c.restore()
+  if(!b.count)continue
+  const x=Math.round((i+.5)*step-1.5),played=i/n<=ratio
+  const height=Math.max(2,Math.round(span*b.count/events))
+  c.fillStyle=b.link?'#ffbe77':played?'#68afe1':'#385674'
+  c.fillRect(x,mid-1-height,3,height)
+  if(!b.samples||!b.total)continue
+  c.fillStyle=played?'#50d9b2':'#286558'
+  c.fillRect(x,mid+2,3,Math.max(2,Math.round(span*b.total/tokens)))
  }
  c.fillStyle='#bdeaff';c.fillRect(Math.min(w-2,ratio*w),0,2,h)
  $('range').replaceChildren()
