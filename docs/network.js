@@ -1,6 +1,6 @@
 'use strict'
 const $=id=>document.getElementById(id)
-const palette={OpenCode:'#54ddcc',CodeBuddy:'#f499ca','DeepSeek Harness':'#9ca5ff',Codex:'#6ecbff',Gemini:'#b89aff',Claude:'#ffac76',Action:'#59deb6',File:'#d6dfed',Terminal:'#ffcf87'}
+const palette={OpenCode:'#54ddcc',CodeBuddy:'#f499ca','DeepSeek Harness':'#9ca5ff',Antigravity:'#c0e873',Codex:'#6ecbff',Gemini:'#b89aff',Claude:'#ffac76',Action:'#59deb6',File:'#d6dfed',Terminal:'#ffcf87'}
 const kinds={tool:'Tool call',spawn:'Spawn',dispatch:'Delegation',reply:'Reply',message:'Message',session:'Session start',failure:'Launch failed',stop:'Stop',switch:'Model switch'}
 const clock=t=>new Date(t).toTimeString().slice(0,8)
 const date=t=>new Date(t).toLocaleDateString('sv-SE')
@@ -1462,7 +1462,7 @@ async function boot(){
  try{
   const [response,{mountCloud}]=await Promise.all([
    fetch('./firebase-config.json',{cache:'no-store',signal:AbortSignal.timeout(5000)}),
-   import('./cloud.mjs?v=11')
+   import('./cloud.mjs?v=12-ag')
   ])
   const config=response.ok?await response.json():null
   if(!config?.projectId||!config.apiKey||!config.appId||config.authDomain!==config.projectId+'.firebaseapp.com')

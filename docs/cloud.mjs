@@ -6,7 +6,7 @@ import {guestCache} from './guest-cache.mjs?v=1'
 const sdkBase='https://www.gstatic.com/firebasejs/13.4.0/'
 const recentLimit=200,week=168*3600000
 const validId=v=>typeof v==='string'&&/^[0-9a-f]{24}$/.test(v)
-const families=new Set(['Codex','Claude','Gemini','OpenCode','CodeBuddy','DeepSeek Harness'])
+const families=new Set(['Codex','Claude','Gemini','OpenCode','CodeBuddy','DeepSeek Harness','Antigravity'])
 const integer=n=>Number.isSafeInteger(n)&&n>=0
 function validRow(r,id){
  if(!Array.isArray(r)||r.length!==10||!integer(r[0])||r[0]>8640000000000000||r[1]!==id)return false
@@ -133,7 +133,8 @@ async function connect(config,ownerMode){
  const sdk=name=>import(sdkBase+'firebase-'+name+'.js')
  const [appApi,api,authApi]=await Promise.all([sdk('app'),sdk('firestore'),ownerMode&&sdk('auth')])
  const app=appApi.initializeApp(config)
- const client={api,guestFeed:(...args)=>subscribePublic(...args,guestCache(config.projectId))}
+ // Refill older hours once so existing guest caches pick up the new source's history.
+ const client={api,guestFeed:(...args)=>subscribePublic(...args,guestCache(config.projectId+'-ag1'))}
  if(!ownerMode)return {...client,db:api.getFirestore(app)}
  const auth=authApi.initializeAuth(app,{
   persistence:authApi.browserSessionPersistence,
