@@ -471,7 +471,7 @@ function paintPurpose(c,w,h,circle,label){
   disc(m,palette[m.family])
   const caption=modelCaption(m)
   const maxWidth=Math.min(w*(chosen?.215:.32),162)
-  label(m.family+' +',m.x,m.y+m.r+17,palette[m.family],'600 12px',maxWidth)
+  label(m.family,m.x,m.y+m.r+17,palette[m.family],'600 12px',maxWidth)
   if(caption)label(caption,m.x,m.y+m.r+33,'#b5d7ef','500 11px',maxWidth)
   const text=m.family+' · '+m.sessions.size+(m.sessions.size===1?' session':' sessions')+modelDetails(m)+statsFor(m.family)+'\nClick to expand sessions'
   if(hovered?.id===m.family&&!tip.hidden&&tip.textContent!==text)tip.textContent=text

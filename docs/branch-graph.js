@@ -45,7 +45,7 @@ function drawMeasure(c,n,focus,field,label){
  }
  if(!center)return
  let heading=n.lead?'Branch · '+n.usage.members+(n.usage.members===1?' session':' sessions'):
-  n.id+' · '+n.sessions.length+(n.sessions.length===1?' session':' sessions')+(expanded.has(n.id)?' −':' +')
+  n.id+' · '+n.sessions.length+(n.sessions.length===1?' session':' sessions')
  let sub=shareLabel(m)
  if(target){
   const group=target.measure===target.branchMeasure&&target.usage.members>1
