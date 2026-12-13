@@ -32,7 +32,7 @@ function branchMode(){
 }
 function inspectBranch(id){
  branchView.id=id
- if(id)expanded.add(agents[id][0])
+ if(id)collapsed.delete(agents[id][0])
  branchView.events=false
  branchView.highlight=''
  state.filter=$('filter').value=''

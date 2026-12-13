@@ -64,3 +64,22 @@ const pen={save(){},restore(){},beginPath(){},moveTo(){},quadraticCurveTo(){},st
 const curve=active=>ctx.route(pen,{x:0,y:0,r:10},{x:180,y:80,r:10},'#ffffff',active,false,true,.64)
 assert.deepEqual(curve(false)(.5),curve(true)(.5))
 assert(strokes[0]>0&&strokes[0]<strokes[1])
+
+ctx.changeView(false)
+const open=id=>vm.runInContext('isExpanded('+JSON.stringify(id)+')',ctx)
+assert(open('Codex')&&open('Claude'))
+vm.runInContext("collapsed.add('Claude')",ctx)
+ctx.resetMap()
+assert(!open('Claude')&&open('Antigravity'))
+ctx.changeView(true)
+ctx.changeView(false)
+assert(open('Claude'))
+
+for(const playing of [true,false]){
+ vm.runInContext('state.live=false;state.playing='+playing+';start=100;end=300',ctx)
+ get('seek').oninput({target:{value:25000}})
+ assert.equal(vm.runInContext('state.time',ctx),150)
+ assert.equal(vm.runInContext('state.playing',ctx),playing)
+}
+ctx.seek(200)
+assert.equal(vm.runInContext('state.playing',ctx),false)

@@ -6,7 +6,9 @@ const clock=t=>new Date(t).toTimeString().slice(0,8)
 const date=t=>new Date(t).toLocaleDateString('sv-SE')
 const hour=3600000
 const short=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s
-const expanded=new Set()
+// Only explicit collapses persist while live data or replay adds new families.
+const collapsed=new Set()
+const isExpanded=id=>!collapsed.has(id)
 const state={device:'',live:true,playing:false,project:'',agent:'',filter:'',window:6*hour,time:Date.now(),zoom:1,x:0,y:0}
 setupBranches()
 let agents={},all=[],rows=[],layout=[],links=[],hits=[],etag='',lastDraw=0,lastTick=0,dirty=true
@@ -122,7 +124,7 @@ function changeView(on){
  purposeMode=on
  branchView.id=''
  branchView.events=false
- expanded.clear()
+ collapsed.clear()
  changePurpose('')
  $('legend').style.display=on?'none':''
  rebuild()
@@ -531,7 +533,6 @@ function resetMap(){
 }
 function select(project='',agent='',keepBranch=false){
  chosen='';page=0
- expanded.clear()
  if(!agent&&!keepBranch)branchView.id=''
  state.project=project;state.agent=agent
  state.filter='';$('filter').value=''
@@ -637,7 +638,7 @@ let preview=null
 function pulseAge(t){
  return preview ? preview.elapsed : state.time-t
 }
-function seek(t){
+function seek(t,playing=false){
  landings=[]
  preview=null
  if(state.live){
@@ -645,9 +646,12 @@ function seek(t){
   $('live').classList.remove('on');$('history').classList.add('on')
   for(const id of ['play','speed'])$(id).disabled=false
  }
- state.playing=false;state.time=t;dirty=true
+ state.playing=playing;state.time=t;dirty=true
 }
-$('seek').oninput=e=>seek(start+(end-start)*Number(e.target.value)/100000)
+function seekTimeline(fraction){
+ seek(start+(end-start)*fraction,state.live||state.playing)
+}
+$('seek').oninput=e=>seekTimeline(Number(e.target.value)/100000)
 let initialRange=true,guestView=false
 pages.style.display='none'
 const logs=new Map()
@@ -804,7 +808,7 @@ function scrub(e){
  const rect=track.getBoundingClientRect()
  const fraction=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width))
  slider.value=Math.round(100000*fraction)
- seek(start+(end-start)*fraction)
+ seekTimeline(fraction)
 }
 slider.addEventListener('pointerdown',e=>{
  if(!e.isPrimary||e.button!==0)return
@@ -922,7 +926,7 @@ function arrange(){
   if(!state.agent)return changeView(true)
   const family=agents[state.agent][0]
   select(state.project,'',true)
-  expanded.add(family)
+  collapsed.delete(family)
  }
  const byId=new Map(),edges=new Map(),models=new Map()
  const cutoff=state.time-pulseDuration()
@@ -939,7 +943,7 @@ function arrange(){
   return n
  }
  function visible(n){
-  return state.agent||expanded.has(n.hub.id)?n:n.hub
+  return state.agent||isExpanded(n.hub.id)?n:n.hub
  }
  for(let i=0;i<cursor;i++){
   const [t,a,k,b,v,files]=rows[i],n=agent(a)
@@ -994,7 +998,7 @@ function arrange(){
  links=[...edges.values()]
  if(!state.agent){
   for(const hub of models.values()){
-   if(!expanded.has(hub.id))continue
+   if(!isExpanded(hub.id))continue
    for(const n of hub.sessions){
     n.col=depthColors[Math.min(n.depth,3)]
     layout.push(n)
@@ -1007,7 +1011,7 @@ function arrange(){
   // A single selected branch has a concrete lead. Put it at the center
   // so fan-out links no longer cross the model's aggregate count.
   const root=byId.get(branchView.id)
-  const lead=root&&models.size===1&&expanded.has(root.family)?root:null
+  const lead=root&&models.size===1&&isExpanded(root.family)?root:null
   if(lead)layout=layout.filter(n=>!n.model)
   placeSwarm([...models.values()],graph.clientWidth,graph.clientHeight,lead)
  }
@@ -1040,7 +1044,7 @@ function arrange(){
 }
 // Allocate each family a region proportional to its visible population.
 function placeSwarm(hubs,w,h,lead){
- const groups=hubs.map(n=>({n,children:expanded.has(n.id)?n.sessions:[]}))
+ const groups=hubs.map(n=>({n,children:isExpanded(n.id)?n.sessions:[]}))
  for(const g of groups)g.weight=5+g.children.length**.85
  groups.sort((a,b)=>b.weight-a.weight||a.n.id.localeCompare(b.n.id))
  function pack(items,x,y,width,height){
@@ -1167,7 +1171,7 @@ function drawTree(c){
  }
  for(const n of layout){
   if(!n.parent)continue
-  const a=expanded.has(n.parent.family)?n.parent:n.parent.hub
+  const a=isExpanded(n.parent.family)?n.parent:n.parent.hub
   if(a===n.hub||!Number.isFinite(a.x))continue
   const lit=branch.has(n)&&branch.has(n.parent)
   c.save()
@@ -1278,7 +1282,7 @@ function draw(){
    c.textAlign='center';c.fillStyle='#f3faff';c.fillText(n.count,x,y+r*.2,r*1.6)
   }
   if(n.model){
-   const open=expanded.has(n.id)
+   const open=isExpanded(n.id)
    if(n.internal){
     circle(x,y,r*1.12,null,'#ffbd7588')
     for(const t of n.internalTimes||[]){
@@ -1379,9 +1383,11 @@ graph.onpointerup=e=>{
   return
  }
  if(target.model){
-  if(purposeMode)changeView(false)
-  if(expanded.has(target.id)){expanded.delete(target.id);if(!expanded.size)changeView(true)}
-  else expanded.add(target.id)
+  if(purposeMode)return changeView(false)
+  if(isExpanded(target.id)){
+   collapsed.add(target.id)
+   if(!layout.some(n=>n.model&&isExpanded(n.id)))return changeView(true)
+  }else collapsed.delete(target.id)
   resetMap()
  }else select(state.project,target.id)
 }
