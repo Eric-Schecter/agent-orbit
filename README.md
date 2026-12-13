@@ -1,64 +1,36 @@
 # Agent Orbit
 
-Watch agent activity, inspect token use and replay past sessions. Serve `docs/` over HTTPS or localhost.
+Watch coding agents work, follow delegations and replay a session to see where tokens went.
 
-## Live and replay
+[Open the live dashboard](https://eric-schecter.github.io/agent-orbit/) · [Use local folders](https://eric-schecter.github.io/agent-orbit/?local) · [Collector setup and privacy](guide/setup.md)
 
-Visitors can watch the last six hours without signing in. Choose **Last 7 days → Replay** for the rolling week. The public feed shows timestamps, agent families, purposes, pseudonymous collaboration links and objects, and token statistics. Anyone can copy public data while it is available.
+![Public replay showing Codex and DeepSeek Harness activity, token usage and the event timeline](guide/replay.png)
 
-Share the base URL for the public dashboard. It loads without Google sign-in, even in a browser that has an owner session.
+In this replay, DeepSeek Harness is running a script. Select an agent to inspect its sessions, or select a purpose to see the objects involved. Drag the timeline to revisit a moment. Switch **Events ⇄** to compare activity with token usage. Several tool calls can share one usage report.
 
-Bookmark `?owner` for the owner dashboard and choose **Sign in with Google**. Firestore grants private access and **All time** only to the authorized account. Other accounts remain guests. **Cloud → Sign out** clears the private view.
+## How it works
 
-The collector runs on the computer with the logs. It omits prompts, replies, raw commands, paths and filenames. The owner's feed includes pseudonymous project IDs, tool names and file types. The public feed uses separate aliases and omits those details. Firestore enforces the seven-day limit on reads, even while the collector is offline. Removing a local file does not erase private history.
+```mermaid
+flowchart LR
+  A[Local agent logs] --> B[Node.js collector on each device]
+  B --> C[Classify actions and mask identifiers]
+  C --> D[(Cloud Firestore)]
+  D -->|Public · last 7 days| E[Dashboard in the browser]
+  D -->|Authorized owner · full history| E
+  A -->|Local mode · selected folders only| E
+  E --> F[Live graph and replay]
+```
 
-### Set up your own feed
+GitHub Pages serves the interface. The collector keeps prompts, replies, raw commands and file paths off the feed. Public activity can be copied while available. Only the owner can filter by device.
 
-1. Create a Firebase project with Firestore in production mode. Enable Google and Anonymous sign-in, authorize the dashboard domain and replace `docs/firebase-config.json` with your public web app configuration.
-2. With Node.js 24.4 or newer, run `node sync/cli.mjs preview --archives` to check counts locally. Run `node sync/cli.mjs enroll` to register this device.
-3. Save the viewer's Google email in `~/.agent-orbit/<projectId>/viewer.txt`. Run `node sync/cli.mjs rules` and publish the generated rules from that private directory in Firestore. Keep device credentials and generated rules out of Git.
-4. Use `node sync/cli.mjs watch --public` for both feeds or `node sync/cli.mjs once --public` for one pass. On macOS, `node sync/login-agent.mjs start --public` installs or updates a background copy that starts at login. Use `status` or `stop` to check or disable it.
+**Local mode** reads Codex, Claude Code and Gemini CLI folders in desktop Chrome or Edge without uploading logs. **Collector mode** also supports OpenCode, CodeBuddy and DeepSeek Harness.
 
-Local and owner views show recognized model versions per event. **Auto** means the log records automatic selection without an exact model. Older events may only have the agent name. Hover over a node to see the breakdown up to the playhead.
+## Development
 
-To share model labels with visitors, use `--public --public-models` on each collector. Plain `--public` keeps models private. Upgrades read new and changed sessions without rewriting unchanged history.
+Serve `docs/` on localhost and open `/?local`. For a deployment of your own, [configure your Firebase project](guide/setup.md#set-up-your-own-feed) before enabling sync.
 
-Omit `--public` for private uploads only. Previously published copies remain readable until they expire. To revoke public access immediately, disable reads on both `orbitPublicV2` and the legacy `orbitPublicV1` in Firestore.
+Run the tests with Node.js 24.4 or newer.
 
-Guest data is grouped by UTC hour and compressed with gzip. The newest 256 events or fewer share a live document. Each collector merges completed hours into as few documents as size limits allow. Older collectors remain readable.
-
-The guest view stores only validated public pages in IndexedDB. A return visit within six hours rechecks recent hours and fills any gaps. **Cached** indicates that live data is unavailable or still loading. The seven-day display limit still applies. Hidden guest tabs pause after one minute. Private history stays in memory for the authorized session only.
-
-The collector checks live sessions every five seconds, publishes guest updates about every ten seconds and scans compressed history every 15 minutes. Initial sync, network outages and Firebase quotas can delay updates.
-
-### Multiple devices
-
-Enroll each computer separately and authorize each collector in the same project's writer list. Keep existing writers when adding a device. Each installation has its own stable pseudonym, independent of its operating system. Copying enrollment credentials would merge identities.
-
-Only the authorized owner sees **All devices** in the `?owner` dashboard. Use **Mac 1234** or **Win ABCD** to filter both the graph and event feed. Run `node sync/cli.mjs device-id` on an enrolled computer to match its private ID by prefix. A legacy relay has its own code. Guest uploads omit device IDs and platforms, including when an older launch command still passes `--public-devices`.
-
-New private events include device tags automatically. To label older sessions, keep the original collector identity and cache. Preview with `node sync/cli.mjs index-devices` on each machine. Add `--apply` to write an owner-only index from acknowledged session aliases without changing events or token counts. **Unassigned** covers missing or conflicting IDs.
-
-### Additional automatic sources
-
-The background collector also reads OpenCode (`~/.local/share/opencode/opencode.db` or the XDG data directory), CodeBuddy (`~/.codebuddy/projects` and `~/.codebuddy/sessions`) and DeepSeek Harness (`~/.dsh/sessions` or the configured `DSH_HOME/sessions`). These sources use the collector, outside the browser folder picker.
-
-Each tool call is an event. Calls in one response share a single usage group. A billed response without a tool call appears as one reply. A session with no calls or reported usage can show a start without token counts. The reader ignores copied Harness history and uses OpenCode message usage without adding session totals.
-
-### Include a Windows PC over SSH
-
-Use an existing trusted SSH alias with key-based access to the Windows account that runs the agents. Install Node.js 22.14 or newer on the PC. Copy the entire `sync/` directory plus `docs/adapters.js`, `docs/codex-worker.js`, `docs/model-ids.mjs` and `docs/vendor/` under `%USERPROFILE%\AppData\Local\AgentOrbit\app\`, keeping the directory structure.
-
-On the enrolled Mac, run `node sync/login-agent.mjs start --public --windows YOUR_SSH_ALIAS`. The Mac starts the Windows reader over SSH and uploads both feeds. Windows keeps its masking key locally. No Firebase credential is copied. Both computers must be reachable for live Windows updates. After a disconnect, the collector reconciles history on reconnect. Run `node sync/login-agent.mjs start --public` to stop collecting new Windows activity.
-
-## Local folders
-
-Choose **Use local folders** or open `?local` in desktop Chrome or Edge. Drop a folder onto its source or choose **+ Add**. Orbit reads logs in the browser and stores handles and derived events in IndexedDB. Keep the tab open for updates. **Remove** clears the local cache for a folder.
-
-| Agent | Log folders |
-| --- | --- |
-| Codex | `~/.codex/sessions`, `~/.codex/archived_sessions` |
-| Claude Code | `~/.claude/projects` |
-| Gemini CLI | `~/.gemini/tmp` |
-
-Enable **Include compressed history** for older Codex logs in local mode. The browser uses [fzstd](docs/vendor/fzstd-LICENSE.txt) for Zstandard. Purposes are inferred and token counts depend on recorded usage.
+```sh
+node --test tests/*.mjs
+```
