@@ -57,3 +57,10 @@ wheel(-1)
 ctx.changeView(true)
 assert.equal(transform(),'1,0,0')
 assert.equal(fit.hidden,true)
+
+// Dense graphs keep an idle curve and use the same path during a transfer.
+const strokes=[]
+const pen={save(){},restore(){},beginPath(){},moveTo(){},quadraticCurveTo(){},stroke(){strokes.push(this.globalAlpha)}}
+const curve=active=>ctx.route(pen,{x:0,y:0,r:10},{x:180,y:80,r:10},'#ffffff',active,false,true,.64)
+assert.deepEqual(curve(false)(.5),curve(true)(.5))
+assert(strokes[0]>0&&strokes[0]<strokes[1])

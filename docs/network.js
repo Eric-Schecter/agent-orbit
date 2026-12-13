@@ -442,7 +442,6 @@ function paintPurpose(c,w,h,circle,label){
  for(const {source:a,target:b,k,pulses} of network.direct.values()){
   const focus=hovered?.id===a.family||hovered?.id===b.family
   const active=pulses.some(p=>pulseAge(p.t)<duration)
-  if(!active&&!focus)continue
   const col=flowColors[k]||'#70bcff',side=b.y>a.y?1:-1
   const lane=side*Math.min(w*.155,90+Math.abs(b.y-a.y)*.18)
   const x0=a.x+side*a.r,x1=b.x+side*b.r
@@ -450,9 +449,9 @@ function paintPurpose(c,w,h,circle,label){
    const v=1-t
    return [v**3*x0+3*v*v*t*(a.x+lane)+3*v*t*t*(b.x+lane)+t**3*x1,a.y+(b.y-a.y)*t*t*(3-2*t)]
   }
-  c.save();c.globalAlpha=active?.8:.35;c.strokeStyle=col;c.lineWidth=active?1.8:1
+  c.save();c.globalAlpha=active?.8:focus?.55:.26;c.strokeStyle=col;c.lineWidth=active?1.8:1
   c.beginPath();c.moveTo(x0,a.y);c.bezierCurveTo(a.x+lane,a.y,b.x+lane,b.y,x1,b.y);c.stroke();c.restore()
-  flowMark(c,path,k,col,active)
+  if(active||focus)flowMark(c,path,k,col,active)
   for(const p of pulses){
    const f=pulseAge(p.t)/duration
    if(f<.24)activity(c,a,col,f)
@@ -1084,7 +1083,7 @@ function objectRoute(c,a,b,col,active,focus){
   return [v*v*x0+2*v*t*mx+t*t*x1,v*v*y0+2*v*t*my+t*t*y1]
  }
 }
-function route(c,a,b,col,active,focus,quiet,bend){
+function route(c,a,b,col,active,focus,dense,bend){
  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1
  const k=bend*Math.min(72,len*.19)/len
  const mx=(a.x+b.x)/2-dy*k,my=(a.y+b.y)/2+dx*k
@@ -1092,11 +1091,9 @@ function route(c,a,b,col,active,focus,quiet,bend){
   const u=(a.r+(len-a.r-b.r)*t)/len,v=1-u
   return [v*v*a.x+2*u*v*mx+u*u*b.x,v*v*a.y+2*u*v*my+u*u*b.y]
  }
- if(!quiet||active||focus){
-  c.save();c.globalAlpha=Math.min(a.opacity??1,b.opacity??1)*(focus?.8:active?.48:.105)
-  c.strokeStyle=col;c.lineWidth=active?1.65:1
-  c.beginPath();c.moveTo(a.x,a.y);c.quadraticCurveTo(mx,my,b.x,b.y);c.stroke();c.restore()
- }
+ c.save();c.globalAlpha=Math.min(a.opacity??1,b.opacity??1)*(focus?.8:active?.55:dense?.18:.27)
+ c.strokeStyle=col;c.lineWidth=active?1.65:1
+ c.beginPath();c.moveTo(a.x,a.y);c.quadraticCurveTo(mx,my,b.x,b.y);c.stroke();c.restore()
  return point
 }
 function activity(c,node,col,f){
@@ -1222,7 +1219,8 @@ function draw(){
  for(const {from:a,to:b,col,weight,pulses,kind,messages=[]} of links){
   const active=messages.some(t=>pulseAge(t)<duration)||Boolean(pulses?.some(p=>pulseAge(p.t)<duration))
   const focus=hovered?.id&&(hovered.id===a.id||hovered.id===b.id)
-  if(!pulses&&!active&&!state.agent&&kind!=='dispatch')continue
+  // drawTree already connects parent and child sessions.
+  if(!active&&!focus&&!state.agent&&kind!=='dispatch'&&(b.parent===a||a.parent===b))continue
   if(pulses)b.wire=(ctx,end)=>route(ctx,a,end,col,false,false,false,.85)
   const path=route(c,a,b,col,active,focus,layout.length>10&&!pulses&&kind!=='dispatch',weight?1:.85)
   if(active)activity(c,a,col,pulseAge(messages.at(-1)??pulses.at(-1).t)/duration)
