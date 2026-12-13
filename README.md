@@ -1,12 +1,12 @@
 # Agent Orbit
 
+![Agent Orbit at 256× replay speed showing the activity graph, session hierarchy and token usage by model](guide/replay.gif)
+
 Watch coding agents work, follow delegations and replay a session to see where tokens went.
 
 [Open the live dashboard](https://eric-schecter.github.io/agent-orbit/) · [Use local folders](https://eric-schecter.github.io/agent-orbit/?local)
 
-![Public replay showing Codex and DeepSeek Harness activity, token usage and the event timeline](guide/replay.png)
-
-In this replay, DeepSeek Harness is running a script. Select an agent to inspect its sessions, or select a purpose to see the objects involved. Drag the timeline to revisit a moment. Bars above the timeline show event counts. Green bars below show token usage. Each has its own scale. Several tool calls can share one usage report.
+Select an agent to inspect its sessions, or select a purpose to see the objects involved. Drag the timeline to revisit a moment. Bars above the timeline show event counts. Green bars below show token usage. Each has its own scale. Several tool calls can share one usage report.
 
 ## How it works
 
