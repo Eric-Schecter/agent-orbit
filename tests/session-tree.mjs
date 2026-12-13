@@ -107,9 +107,13 @@ assert(tree.graph.get('b').r>tree.graph.get('a').r)
 const busy=Array.from({length:16},(_,i)=>session('parent'+i))
 const solo=Array.from({length:65},(_,i)=>session('solo'+i))
 const children=Array.from({length:160},(_,i)=>session('child'+i,'parent'+Math.floor(i/10)))
-for(const [width,height] of [[1040,580],[300,300]]){
+for(const [width,height] of [[1040,580],[580,1040],[300,300]]){
  const {graph,hub}=orbit([...busy,...solo,...children],width,height)
  assert.deepEqual(Array.from(hub.orbits,o=>o.depth),[1,2])
+ for(const ring of hub.orbits){
+  assert.equal(ring.rx,ring.ry)
+  assert(ring.rx<=Math.min(width,height)/2)
+ }
  const points=hub.sessions.map(n=>n.x.toFixed(2)+'/'+n.y.toFixed(2))
  assert.equal(new Set(points).size,hub.sessions.length)
  for(const s of busy){

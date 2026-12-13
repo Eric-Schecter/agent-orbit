@@ -76,26 +76,6 @@ function linkSessions(byId){
  for(const n of byId.values())n.parent?.children.push(n)
 }
 
-// Measure along the ellipse so the short ends get just as much space per node.
-function orbitArc(rx,ry,gap){
- const start=Math.PI/2+gap,step=(Math.PI*2-gap*2)/256
- const arc=[0]
- for(let i=1;i<=256;i++){
-  const t=start+step*(i-.5)
-  arc.push(arc[i-1]+step*Math.hypot(rx*Math.sin(t),ry*Math.cos(t)))
- }
- function angle(d){
-  let lo=0,hi=256
-  while(hi-lo>1){
-   const m=(lo+hi)>>1
-   if(arc[m]<d)lo=m
-   else hi=m
-  }
-  return start+step*(lo+(d-arc[lo])/(arc[hi]-arc[lo]))
- }
- return {length:arc[256],angle}
-}
-
 // A subtree occupies a contiguous sector. Its parent sits above the middle
 // of that sector. Stay in first-seen order even when activity changes.
 function sessionOrbits(hub,width,height,lead=null){
@@ -121,17 +101,16 @@ function sessionOrbits(hub,width,height,lead=null){
   n.slot=(peers[0].slot+peers.at(-1).slot)/2
  }
  const bands=[...tiers].filter(([,nodes])=>nodes.length)
- const rx=Math.max(12,width/2-24),ry=Math.max(12,height/2-22)
- const minAxis=Math.min(rx,ry)
+ const minAxis=Math.max(12,Math.min(width/2-24,height/2-22))
  const first=bands.length===1?1:Math.min(.8,Math.max(1.4/(bands.length+.55),(hub.r+27)/minAxis))
  const step=(1-first)/Math.max(1,bands.length-1)
  const room=Math.max(4,bands.length===1?minAxis-hub.r:minAxis*step)
  hub.orbits=[]
  for(const [index,[depth,group]] of bands.entries()){
-  const scale=first+step*index,ax=rx*scale,ay=ry*scale
-  const gap=ay<hub.r+65?Math.asin(Math.min(.93,62/ax)):0
-  const {length,angle}=orbitArc(ax,ay,gap)
-  hub.orbits.push({rx:ax,ry:ay,depth})
+  const radius=minAxis*(first+step*index)
+  const gap=radius<hub.r+65?Math.asin(Math.min(.93,62/radius)):0
+  const length=radius*(Math.PI*2-2*gap)
+  hub.orbits.push({rx:radius,ry:radius,depth})
   const pitch=length/group.length
   const spread=Math.min(1,Math.max(leaves,group.length)/6)
   const target=n=>.5+(n.slot/leaves-.5)*spread
@@ -161,9 +140,9 @@ function sessionOrbits(hub,width,height,lead=null){
    const goal=solo.length?(i+.5)*pitch:length*target(n)
    const pos=Math.min(length-(nodes.length-i-.5)*spacing,Math.max(last+spacing,goal))
    last=pos
-   const t=angle(pos),offset=(i%lanes-(lanes-1)/2)*laneGap
-   n.x=hub.x+(ax+offset)*Math.cos(t)
-   n.y=hub.y+(ay+offset)*Math.sin(t)
+   const t=Math.PI/2+gap+pos/radius,offset=(i%lanes-(lanes-1)/2)*laneGap
+   n.x=hub.x+(radius+offset)*Math.cos(t)
+   n.y=hub.y+(radius+offset)*Math.sin(t)
    const cap=Math.max(2,Math.min(17,room*.38,spacing*lanes*.42,lanes>1?laneGap*.43:Infinity))
    const weight=n.strength??Math.min(1,Math.log2(n.count+1)/9)
    n.r=Math.max(1.5,cap*(.34+.66*weight))
