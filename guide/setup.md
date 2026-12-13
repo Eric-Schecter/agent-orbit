@@ -62,3 +62,9 @@ Choose **Use local folders** or open `?local` in desktop Chrome or Edge. Drop a 
 | Gemini CLI | `~/.gemini/tmp` |
 
 Enable **Include compressed history** for older Codex logs in local mode. The browser uses [fzstd](../docs/vendor/fzstd-LICENSE.txt) for Zstandard. Purposes are inferred and token counts depend on recorded usage.
+
+## Activity filters
+
+The top selector applies to the graph, timeline and feed. The event-type menu further narrows only the feed. **Agent interactions** includes lifecycle events, delegations and messages. **Cross-agent** requires two distinct agent families. **Subagents** shows same-family launches, delegations and stops. **Messages** includes messages and replies with a recipient, excluding ordinary text responses.
+
+A **CLI target** means the sender requested a known agent through a direct shell command. It does not establish success or identify a receiving session. The parser recognizes direct prompt forms such as `codex exec`, `claude -p`, `gemini -p`, `opencode run`, `codebuddy -p` and `dsh headless`. Wrappers, compound scripts, missing arguments and metadata-only sources can leave gaps. The collector sends only a fixed family label for these targets. Upgrades do not rewrite unchanged historical logs.

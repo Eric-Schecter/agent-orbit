@@ -156,6 +156,9 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 #cloudSignIn{background:#83d6ff;color:#0a1c2a;border-color:transparent;font-weight:550}
 #cloudLocal,#cloudPublic,#cloudMode{font-size:13px;color:var(--blue);text-underline-offset:3px}
 #cloudMode:not([hidden]){display:inline-block;margin-top:16px}
+#activityScope{font-size:13px;color:#bce6ff}
+.welcome #activityScope{display:none}
+#activityEmpty{position:absolute;inset:45% 10% auto;text-align:center;color:var(--muted);pointer-events:none}
 #activityLoading{display:none}
 .connecting .stage{background:radial-gradient(circle,#97b9dc18 1px,transparent 1.5px) 0 0/24px 24px}
 .connecting #activityLoading{display:grid;place-content:center;justify-items:center;gap:18px;position:absolute;inset:0;color:#a6bdd4;font-size:13px}
@@ -221,6 +224,13 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 <body class="welcome">
 <header id="toolbar">
 <div class="brand"><svg width="33" height="33" viewBox="0 0 36 36" fill="none" stroke="#7ed7ff" stroke-width="1.6"><circle cx="18" cy="18" r="12"/><ellipse cx="18" cy="18" rx="17" ry="6" transform="rotate(-36 18 18)"/><circle cx="28" cy="10" r="3" fill="#a6e5ff"/><circle cx="18" cy="18" r="3" fill="#7ed7ff"/></svg>Orbit <small>Agent Monitor</small></div>
+<select id="activityScope" aria-label="Activity scope" title="Filter the graph, event feed and timeline">
+ <option value="">All activity</option>
+ <option value="interactions">Agent interactions</option>
+ <option value="cross">Cross-agent</option>
+ <option value="subagents">Subagents</option>
+ <option value="messages">Messages</option>
+</select>
 <nav><button id="history">Replay</button><button id="live" class="on">Live</button></nav>
 <div class="controls"><button id="play" aria-label="Play or pause">Ⅱ</button><select id="speed" aria-label="Playback speed"><option>1×</option><option selected>4×</option><option>16×</option><option>64×</option><option>256×</option></select><button id="tokenMode" aria-pressed="false" title="Switch between event counts and token usage">Events ⇄</button><small id="date"></small><span id="clock"></span></div>
 <button id="manage" class="connect">Sources</button><div id="health">Loading…</div>
@@ -260,6 +270,7 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 <div class="row"><div class="title"></div><div class="metrics muted" id="stats"></div></div>
 <div class="workspace">
 <section class="stage"><canvas id="graph"></canvas>
+<div id="activityEmpty" hidden>No matching activity in this time range.</div>
 <div id="activityLoading">Loading activity…</div>
 <div class="overlay">
  <button id="detail" hidden></button><h2 id="heading">Agent network</h2>
@@ -383,13 +394,13 @@ function clearLegacyRoute(){
 clearLegacyRoute()
 window.addEventListener('hashchange',clearLegacyRoute)
 </script>
-<script src="./sources.js?v=local6"></script>
+<script src="./sources.js?v=local7"></script>
 <script src="./session-tree.js?v=3"></script>
 <script src="./usage.js?v=1"></script>
 <script src="./branch-metrics.js?v=4"></script>
 <script src="./branches.js?v=6"></script>
-<script src="./branch-graph.js?v=3"></script>
+<script src="./branch-graph.js?v=4"></script>
 <script src="./devices.js?v=4"></script>
-<script src="./network.js?v=cloud29-sessions"></script>
+<script src="./network.js?v=cloud30-interactions"></script>
 </body>
 </html>

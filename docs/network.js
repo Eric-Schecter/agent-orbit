@@ -25,6 +25,7 @@ function option(parent,value,text){
 }
 function color(id){return palette[agents[id]?.[0]]||'#a1bad4'}
 function name(id){
+ if(id.startsWith('cli:'))return agents[id][0]+' · CLI target'
  const [family,,,role]=agents[id]
  const shortId=family==='Gemini'?id.split('@')[0].slice(-8):id.split('@')[0].slice(0,8)
  return family+' · '+(role||shortId)
@@ -123,7 +124,7 @@ function changePurpose(key){
 function changeView(on){
  purposeMode=on
  branchView.id=''
- branchView.events=false
+ branchView.events=Boolean(activityScope)
  collapsed.clear()
  changePurpose('')
  $('legend').style.display=on?'none':''
@@ -309,7 +310,7 @@ function purposeGraph(){
   const family=agents[id][0]
   if(!sources.has(family))sources.set(family,{family,count:0,sessions:new Set(),local:[]})
   const m=sources.get(family)
-  m.sessions.add(id)
+  if(!id.startsWith('cli:'))m.sessions.add(id)
   return m
  }
  const cutoff=state.time-pulseDuration()
@@ -453,7 +454,7 @@ function paintPurpose(c,w,h,circle,label){
   }
   c.save();c.globalAlpha=active?.8:focus?.55:.26;c.strokeStyle=col;c.lineWidth=active?1.8:1
   c.beginPath();c.moveTo(x0,a.y);c.bezierCurveTo(a.x+lane,a.y,b.x+lane,b.y,x1,b.y);c.stroke();c.restore()
-  if(active||focus)flowMark(c,path,k,col,active)
+  if(active||focus||k==='dispatch'||activityScope)flowMark(c,path,k,col,active)
   for(const p of pulses){
    const f=pulseAge(p.t)/duration
    if(f<.24)activity(c,a,col,f)
@@ -474,7 +475,7 @@ function paintPurpose(c,w,h,circle,label){
   const maxWidth=Math.min(w*(chosen?.215:.32),162)
   label(m.family,m.x,m.y+m.r+17,palette[m.family],'600 12px',maxWidth)
   if(caption)label(caption,m.x,m.y+m.r+33,'#b5d7ef','500 11px',maxWidth)
-  const text=m.family+' · '+m.sessions.size+(m.sessions.size===1?' session':' sessions')+modelDetails(m)+statsFor(m.family)+'\nClick to expand sessions'
+  const text=!m.sessions.size?m.family+' · CLI target · Session unknown'+statsFor(m.family):m.family+' · '+m.sessions.size+(m.sessions.size===1?' session':' sessions')+modelDetails(m)+statsFor(m.family)+'\nClick to expand sessions'
   if(hovered?.id===m.family&&!tip.hidden&&tip.textContent!==text)tip.textContent=text
   const offset=caption?15:7
   hits.push({x:m.x,y:m.y+offset,w:Math.max(m.r+9,Math.min(c.measureText(caption).width,maxWidth)/2),h:m.r+offset+8,model:true,id:m.family,text})
@@ -545,8 +546,29 @@ function select(project='',agent='',keepBranch=false){
   state.time=before>=start&&before<=end?before:end
  }
 }
-function updateClearFilters(){$('clearFilters').hidden=!(state.project||state.agent||state.filter)}
+let activityScope=''
+function matchesActivity([,a,k,b],scope){
+ if(!scope)return true
+ const cross=Boolean(b&&agents[b]&&agents[a][0]!==agents[b][0])
+ const message=k==='message'||(k==='reply'&&Boolean(b))
+ const sub=!cross&&(k==='spawn'||k==='stop'||k==='dispatch')
+ if(scope==='cross')return cross
+ if(scope==='messages')return message
+ if(scope==='subagents')return sub
+ return cross||sub||message||k==='failure'
+}
+$('activityScope').onchange=e=>{
+ activityScope=e.target.value
+ branchView.events=Boolean(activityScope)
+ branchView.id=''
+ chosen='';page=0
+ state.filter=$('filter').value=''
+ $('feed').scrollTop=0
+ resetMap();rebuild()
+}
+function updateClearFilters(){$('clearFilters').hidden=!(state.project||state.agent||state.filter||activityScope)}
 $('clearFilters').onclick=()=>{
+ if(activityScope){activityScope=$('activityScope').value='';rebuild()}
  if(!state.project&&!state.agent){
   state.filter=$('filter').value=''
   updateClearFilters();dirty=true
@@ -591,7 +613,7 @@ function rebuild(changed=false){
  // playback speed and must never push early events out of the selected range.
  end=state.live?Date.now():relevant.at(-1)?.[0]??Date.now()
  start=state.window?end-state.window:relevant[0]?.[0]??end-hour
- rows=relevant.filter(e=>e[0]>=start&&e[0]<=end)
+ rows=relevant.filter(e=>e[0]>=start&&e[0]<=end&&matchesActivity(e,activityScope))
  scopeMembers=null
  if(branchView.id&&!state.agent){
   const ids=branchMembers(branchView.id,rows,agents)
@@ -609,6 +631,7 @@ function rebuild(changed=false){
  if(state.live)state.time=end
  else if(changed)state.time=rows[0]?.[0]||start
  state.time=Math.max(start,Math.min(end,state.time))
+ $('activityEmpty').hidden=!activityScope||!all.length||rows.length>0
  updateClearFilters()
  $('heading').textContent=state.agent?'Session activity':branchView.id?'Branch activity':'Session hierarchy'
  $('history').classList.toggle('on',!state.live)
@@ -688,12 +711,17 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
   // Keep the original destination in the log for later live snapshots.
   if(row[3]){
    const linked=row.slice()
-   linked[3]=resolve(s,row[3])
+   const family=row[3].startsWith('cli:')?row[3].slice(4):''
+   if(row[2]==='dispatch'&&Object.hasOwn(palette,family)&&!['Action','File','Terminal'].includes(family)){
+    // A CLI invocation identifies a family, never a specific receiving session.
+    agents[row[3]]=[family,'','','','']
+   }else linked[3]=resolve(s,row[3])
    events.push(linked)
   }else events.push(row)
  }
  all=events.sort((a,b)=>a[0]-b[0])
  if(!all.length){
+  $('activityEmpty').hidden=true
   initialRange=true;cursor=0
   state.live=true;state.playing=false;purposeMode=true
   motion.clear();network=null;hits=[];pages.style.display='none'
@@ -913,6 +941,7 @@ function pulseDuration(){
  return state.live?7500:Math.max(1700,parseFloat($('speed').value)*1200)
 }
 let statsFor=()=>''
+function linksToHub(edges,hub){return [...edges.values()].some(e=>e.to===hub)}
 function arrange(){
  statsFor=callStats(rows,cursor,id=>agents[id][0])
  branchMode()
@@ -930,13 +959,15 @@ function arrange(){
  }
  const byId=new Map(),edges=new Map(),models=new Map()
  const cutoff=state.time-pulseDuration()
+ function hubFor(id){
+  const family=agents[id][0]
+  if(!models.has(family))models.set(family,{id:family,family,model:true,count:0,col:color(id),objects:new Map(),unresolved:[],sessions:[],internal:0,measure:{value:null,share:null}})
+  return models.get(family)
+ }
  function agent(id){
   if(byId.has(id))return byId.get(id)
   const [family,p,parentId,role]=agents[id]
-  if(!models.has(family)){
-   models.set(family,{id:family,model:true,count:0,col:color(id),objects:new Map(),unresolved:[],sessions:[],internal:0})
-  }
-  const hub=models.get(family)
+  const hub=hubFor(id)
   const n={id,p,hub,family,parentId,role,spawnedBy:new Set(),count:0,objects:new Map(),unresolved:[],col:color(id)}
   hub.sessions.push(n)
   byId.set(id,n)
@@ -952,9 +983,11 @@ function arrange(){
   const from=visible(n)
   if(k==='failure'&&(preview?rows[i]===preview.event:t>=cutoff))(from.failed??=[]).push(t)
   if(b){
-   if(scopeMembers&&!scopeMembers.has(b))continue
-   const dest=agent(b),to=visible(dest)
-   dest.lastAt=dest.hub.lastAt=t
+   const cli=b.startsWith('cli:')
+   if(!cli&&scopeMembers&&!scopeMembers.has(b))continue
+   const dest=cli?hubFor(b):agent(b),to=cli?dest:visible(dest)
+   dest.lastAt=t
+   if(!cli)dest.hub.lastAt=t
    if(k==='spawn')dest.spawnedBy.add(a)
    if(from===to){
     from.internal=(from.internal||0)+1
@@ -994,7 +1027,7 @@ function arrange(){
   graphMeasures(byId,$('branchMetric').value,branchView.id)
   renderBranches(byId)
  }
- layout=state.agent?[...byId.values()]:[...models.values()]
+ layout=state.agent?[...byId.values(),...[...models.values()].filter(h=>linksToHub(edges,h))]:[...models.values()]
  links=[...edges.values()]
  if(!state.agent){
   for(const hub of models.values()){
@@ -1292,7 +1325,7 @@ function draw(){
      circle(x+Math.cos(angle)*r*1.12,y+Math.sin(angle)*r*1.12,3,'#ffbd75')
     }
    }
-   const text=n.id+' · '+n.count+' events\n'+measureTip(n.measure,field)+' · '+shareLabel(n.measure)+'\n'+n.sessions.length+(n.sessions.length===1?' session':' sessions')+(n.internal?' · Internal messages '+n.internal+'×':'')+modelDetails(n)+statsFor(n.id)+'\nClick to '+(open?'collapse':'expand')
+   const text=!n.sessions.length?n.id+' · CLI target · Session unknown'+statsFor(n.id):n.id+' · '+n.count+' events\n'+measureTip(n.measure,field)+' · '+shareLabel(n.measure)+'\n'+n.sessions.length+(n.sessions.length===1?' session':' sessions')+(n.internal?' · Internal messages '+n.internal+'×':'')+modelDetails(n)+statsFor(n.id)+'\nClick to '+(open?'collapse':'expand')
    if(hovered?.id===n.id&&!tip.hidden&&tip.textContent!==text)tip.textContent=text
    hits.push({x,y:y+25,w:Math.max(42,r),h:r+32,id:n.id,model:true,text})
   }else{
@@ -1383,6 +1416,7 @@ graph.onpointerup=e=>{
   return
  }
  if(target.model){
+  if(!purposeMode&&layout.some(n=>n.model&&n.id===target.id&&!n.sessions.length))return
   if(purposeMode)return changeView(false)
   if(isExpanded(target.id)){
    collapsed.add(target.id)

@@ -87,7 +87,9 @@ export function pack(session, secret, deviceId, platform) {
     const items = objects(row[5],alias)
     if (part.rows.length >= 100 || objectCount + items.length > 1200) flush()
     objectCount += items.length
-    const dest = row[3] === 'root' ? 'root' : identity(row[3])
+    const cli = row[2] === 'dispatch' && typeof row[3] === 'string' &&
+      row[3].startsWith('cli:') && families.has(row[3].slice(4))
+    const dest = cli || row[3] === 'root' ? row[3] : identity(row[3])
     const tool = row[2] === 'session' ? family : tools.has(row[4]) ? row[4] : 'tool'
     const purpose = purposes.has(row[6]) ? row[6] : 'Other'
     const call = typeof row[9] === 'string' && row[9] ? alias('call',row[9]) : alias('offset',id,i)

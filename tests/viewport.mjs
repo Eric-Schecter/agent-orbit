@@ -83,3 +83,13 @@ for(const playing of [true,false]){
 }
 ctx.seek(200)
 assert.equal(vm.runInContext('state.playing',ctx),false)
+
+vm.runInContext("agents={a:['Codex'],b:['Codex'],c:['Gemini']}",ctx)
+const match=(kind,dest,scope)=>ctx.matchesActivity([0,'a',kind,dest],scope)
+assert(match('dispatch','c','cross'))
+assert(!match('spawn','b','cross'))
+assert(match('spawn','b','subagents'))
+assert(match('message','b','messages'))
+assert(!match('reply','','messages'))
+assert(!match('tool','','interactions'))
+assert(match('stop','b','interactions'))

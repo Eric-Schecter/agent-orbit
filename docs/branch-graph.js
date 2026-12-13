@@ -47,6 +47,7 @@ function drawMeasure(c,n,focus,field,label){
  let heading=n.lead?'Branch · '+n.usage.members+(n.usage.members===1?' session':' sessions'):
   n.id+' · '+n.sessions.length+(n.sessions.length===1?' session':' sessions')
  let sub=shareLabel(m)
+ if(n.model&&!n.sessions.length){heading=n.id;sub='CLI target'}
  if(target){
   const group=target.measure===target.branchMeasure&&target.usage.members>1
   const stats=group?target.usage.total:target.usage.own

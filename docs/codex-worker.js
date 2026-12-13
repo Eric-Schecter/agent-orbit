@@ -12,19 +12,35 @@ const rules=[
  ['Processes',/write_stdin|\b(ps|kill|lsof)\s/],['Scripts',/\b(python3?|node|bash|sh|zsh)\b/],
  ['Progress',/update_plan|request_user_input/]
 ]
+// A direct, noninteractive CLI request identifies the intended agent only.
+// Do not infer a successful response, or match a session by timestamp.
+function cliTarget(cmd){
+ const m=/^\s*(?:&\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s+([\s\S]+)$/.exec(cmd)
+ if(!m)return ''
+ const exe=leaf(m[1]||m[2]||m[3]).toLowerCase().replace(/\.(exe|cmd|ps1|bat)$/,'')
+ const args=m[4].trim()
+ if(/(?:^|\s)(?:--help|-h|--version|--dump-config)(?:\s|$)/.test(args))return ''
+ if(exe==='codex'&&/^(?:exec|e)\s+(?!-)(?![;&|])\S/.test(args))return 'Codex'
+ if(['opencode','opencode-cli'].includes(exe)&&/^run\s+[^;&|\s-]/.test(args))return 'OpenCode'
+ if(exe==='dsh'&&/^headless\s+[^;&|\s-]/.test(args))return 'DeepSeek Harness'
+ const prompt=exe==='gemini'?/^(?:-p|--prompt)(?:\s+|=)[^;&|\s-]/:/^(?:-p|--print)(?:\s+|=)[^;&|\s-]/
+ if(prompt.test(args))return new Map([['gemini','Gemini'],['claude','Claude'],['codebuddy','CodeBuddy']]).get(exe)||''
+ return ''
+}
 function action(s,p,t){
  const raw=String(p.input||''),a=parse(p.arguments)||{}
  let tool=String(p.name||'tool')
  if(tool==='exec')tool=raw.match(/tools\.(\w+)\s*\(/)?.[1]||tool
  const cmd=String(a.cmd||raw.match(/\bcmd\s*:\s*["'`]([^"'`\n]+)/)?.[1]||'').slice(0,4096)
- const kind=({spawn_agent:'spawn',send_message:'message',followup_task:'message',interrupt_agent:'stop',close_agent:'stop'})[tool]||'tool'
- const target=leaf(a.target||a.task_name)
+ const cli=tool==='exec_command'&&cliTarget(cmd)
+ const kind=cli?'dispatch':({spawn_agent:'spawn',send_message:'message',followup_task:'message',interrupt_agent:'stop',close_agent:'stop'})[tool]||'tool'
+ const target=cli?'cli:'+cli:leaf(a.target||a.task_name)
  const purpose=kind!=='tool'||tool==='wait_agent'?'Collaboration':
   rules.find(([,re])=>re.test(tool+' '+cmd+' '))?.[0]||(/exec/.test(tool)?'Scripts':'Other')
  const objects=new Map()
  const paths=[a.path||a.file_path||raw.match(/\bpath\s*:\s*["']([^"'\n]+)/)?.[1]]
  if(tool==='apply_patch')for(const m of raw.matchAll(/\*\*\* (?:Update|Add|Delete) File: ([^\n]+)/g))paths.push(m[1])
- if(cmd&&!/[;&|<>\n]/.test(cmd))paths.push(...cmd.split(/\s+/).slice(1))
+ if(!cli&&cmd&&!/[;&|<>\n]/.test(cmd))paths.push(...cmd.split(/\s+/).slice(1))
  for(const path of paths){
   const label=leaf(path)
   if(!/^[\w\p{L}][\w\p{L} .@()+-]{0,90}\.\w{1,12}$/u.test(label)||/secret|credential|token|passwd|\.(pem|key|env)$/i.test(label))continue
