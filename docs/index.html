@@ -296,7 +296,7 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 <div id="activityEmpty" hidden>No matching activity in this time range.</div>
 <div id="activityLoading">Loading activity…</div>
 <div class="overlay">
- <button id="detail" hidden></button><h2 id="heading">Agent network</h2>
+ <button id="detail" hidden></button><h2 id="heading" hidden></h2>
  <select id="branchMetric" aria-label="Graph and ranking metric" title="Size sessions and rank branches by this metric" hidden>
   <option value="tokens">Tokens</option><option value="uncached">Uncached</option><option value="tools">Tool calls</option>
   <option value="events">Events</option><option value="last">Latest</option>
@@ -439,7 +439,7 @@ window.addEventListener('hashchange',clearLegacyRoute)
 <script src="./branches.js?v=6"></script>
 <script src="./branch-graph.js?v=4"></script>
 <script src="./devices.js?v=4"></script>
-<script src="./network.js?v=cloud31-models"></script>
+<script src="./network.js?v=cloud32-titles"></script>
 <script src="./models.js?v=1"></script>
 </body>
 </html>

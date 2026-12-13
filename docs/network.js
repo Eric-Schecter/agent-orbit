@@ -304,6 +304,10 @@ function objectIcon(c,o,interactive=true){
   text:o.label+'\n'+kind+' · '+o.count+'×'+(o.project?' · '+o.project:'')+'\n'+o.action+' · '+date(o.t)+' '+clock(o.t)})
 }
 
+function setHeading(text){
+ $('heading').textContent=text
+ $('heading').hidden=!text
+}
 function purposeGraph(){
  const sources=new Map(),buckets=new Map(),direct=new Map()
  function modelFor(id){
@@ -398,7 +402,7 @@ function purposeGraph(){
   obj.r=Math.min(17,(h-104)/visible.length*.4)
  })
  network={models,purposes,visible,current,direct}
- $('heading').textContent=chosen?'Activity by purpose  /  '+chosen:'Activity by purpose'
+ setHeading(chosen)
  $('stats').replaceChildren()
  if(chosen){
   const metrics=[['Actions',current?.count||0],['With objects',current?.known||0],['Objects',objects.length]]
@@ -633,7 +637,7 @@ function rebuild(changed=false){
  state.time=Math.max(start,Math.min(end,state.time))
  $('activityEmpty').hidden=!activityScope||!all.length||rows.length>0
  updateClearFilters()
- $('heading').textContent=state.agent?'Session activity':branchView.id?'Branch activity':'Session hierarchy'
+ setHeading(state.agent?'Session activity':branchView.id?'Branch activity':'')
  $('history').classList.toggle('on',!state.live)
  $('live').classList.toggle('on',state.live)
  for(const id of ['play','speed'])$(id).disabled=state.live
