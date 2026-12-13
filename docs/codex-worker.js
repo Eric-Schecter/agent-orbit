@@ -297,7 +297,7 @@ function schedule(){
 onmessage=async({data})=>{
  if(data.refresh){if(root)schedule();return}
  ;({handle:root,id,family,archives}=data)
- const models=await import('./model-ids.mjs?v=2')
+ const models=await import('./model-ids.mjs?v=3')
  globalThis.modelLabel=models.modelLabel
  globalThis.modelVersion=models.modelVersion
  if(family!=='Codex')importScripts('./adapters.js?v=2')

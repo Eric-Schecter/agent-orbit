@@ -35,7 +35,7 @@ function modelDetails(node){
  const entries=[...node.modelCounts].sort((a,b)=>b[1]-a[1])
  const missing=node.count-entries.reduce((sum,[,n])=>sum+n,0)
  if(missing)entries.push(['Unreported',missing])
- const latest=node.lastModel!=='Auto'?'\nLast known  '+node.lastModel+' · '+date(node.lastModelAt).slice(5)+' '+clock(node.lastModelAt):''
+ const latest=node.lastModel!=='Auto'?(node.partialModels?'\nLast known  ':'\nLatest  ')+node.lastModel+' · '+date(node.lastModelAt).slice(5)+' '+clock(node.lastModelAt):''
  return latest+'\n'+entries.map(([label,n])=>(label==='Auto'?'Auto (model unreported)':label)+'  ·  '+exactNumber(n)+(n===1?' event':' events')).join('\n')
 }
 function toolName(s){
@@ -566,7 +566,7 @@ $('activityScope').onchange=e=>{
  $('feed').scrollTop=0
  resetMap();rebuild()
 }
-function updateClearFilters(){$('clearFilters').hidden=!(state.project||state.agent||state.filter||activityScope)}
+function updateClearFilters(){$('clearFilters').hidden=!(state.project||state.agent||state.filter)}
 $('clearFilters').onclick=()=>{
  if(activityScope){activityScope=$('activityScope').value='';rebuild()}
  if(!state.project&&!state.agent){
@@ -721,6 +721,7 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
  }
  all=events.sort((a,b)=>a[0]-b[0])
  if(!all.length){
+  if(!$('modelsPage').hidden)renderModelUsage([],0)
   $('activityEmpty').hidden=true
   initialRange=true;cursor=0
   state.live=true;state.playing=false;purposeMode=true
@@ -1451,21 +1452,21 @@ function frame(t){
   const index=find(state.time)
   if(dirty||index!==cursor||objectClock()>=nextExpiry){
    cursor=index;dirty=false;nextExpiry=Infinity
-   arrange();joinScene(t);feed()
+   if($('modelsPage').hidden){arrange();joinScene(t);feed()}
+   else renderModelUsage(rows,cursor,id=>agents[id]?.[0])
   }
   if(preview){
    preview.started??=t
    preview.elapsed=t-preview.started
   }
-  animateScene(t)
-  animateGrowth(t)
+  if($('modelsPage').hidden){animateScene(t);animateGrowth(t)}
   if(t-lastDraw>130){
    lastDraw=t;timeline()
    $('play').textContent=state.playing?'Ⅱ':'▶'
    $('date').textContent=date(state.time);$('clock').textContent=clock(state.time)
    $('seek').value=(state.time-start)/(end-start)*100000
   }
-  draw()
+  if($('modelsPage').hidden)draw()
  }
  requestAnimationFrame(frame)
 }
@@ -1500,7 +1501,7 @@ async function boot(){
  try{
   const [response,{mountCloud}]=await Promise.all([
    fetch('./firebase-config.json',{cache:'no-store',signal:AbortSignal.timeout(5000)}),
-   import('./cloud.mjs?v=12-ag')
+   import('./cloud.mjs?v=13-models')
   ])
   const config=response.ok?await response.json():null
   if(!config?.projectId||!config.apiKey||!config.appId||config.authDomain!==config.projectId+'.firebaseapp.com')

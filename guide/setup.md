@@ -17,6 +17,8 @@ The collector runs on the computer with the logs. It omits prompts, replies, raw
 3. Save the viewer's Google email in `~/.agent-orbit/<projectId>/viewer.txt`. Run `node sync/cli.mjs rules` and publish the generated rules from that private directory in Firestore. Keep device credentials and generated rules out of Git.
 4. Use `node sync/cli.mjs watch --public` for both feeds or `node sync/cli.mjs once --public` for one pass. On macOS, `node sync/login-agent.mjs start --public` installs or updates a background copy that starts at login. Use `status` or `stop` to check or disable it.
 
+Open **Models** to compare token usage through the playhead. The report groups shared calls by request. Unreported models are never inferred from a previous event. **Last known** appears on a node when its newest event lacks a specific label.
+
 Local and owner views show recognized model versions per event. **Auto** means the log records automatic selection without an exact model. Older events may only have the agent name. Hover over a node to see the breakdown up to the playhead.
 
 To share model labels with visitors, use `--public --public-models` on each collector. Plain `--public` keeps models private. Upgrades read new and changed sessions without rewriting unchanged history.
@@ -39,7 +41,7 @@ New private events include device tags automatically. To label older sessions, k
 
 ### Additional automatic sources
 
-Antigravity uses SQLite step metadata in `~/.gemini/antigravity/conversations`. The collector skips step payloads and counts shared response usage once. Model names are unavailable for this source.
+Antigravity uses SQLite step metadata in `~/.gemini/antigravity/conversations`. The collector skips step payloads and counts shared response usage once. It maps recognized generation IDs to their recorded step indices. Unmatched steps keep their usage without a model label.
 
 The background collector also reads OpenCode (`~/.local/share/opencode/opencode.db` or the XDG data directory), CodeBuddy (`~/.codebuddy/projects` and `~/.codebuddy/sessions`) and DeepSeek Harness (`~/.dsh/sessions` or the configured `DSH_HOME/sessions`). These sources use the collector, outside the browser folder picker.
 

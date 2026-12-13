@@ -117,3 +117,9 @@ for(const hour of [start/hourMs,start/hourMs+1]){
  }
 }
 assert.equal(count,rows.length-1)
+
+for(const [id,label] of [['gemini-4-neon','Gemini 4 Neon'],['gemini-4-hydrogen-tiered-high','Gemini 4 Hydrogen Tiered High'],['claude-opus-5-5-medium','Claude Opus 5.5 Medium']]){
+ assert.equal(modelLabel(id),label)
+ assert.equal(safeLabel(label),label)
+ assert.equal(modelLabel(id+'-private'),'')
+}

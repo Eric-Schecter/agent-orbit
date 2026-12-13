@@ -220,17 +220,40 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
  body{background-attachment:scroll;background-color:#080e17}
  aside:has(#branchPane:not([hidden])){height:min(65vh,520px)}
 }
+#graphControls,#modelControls{display:flex;align-items:center;gap:8px;pointer-events:auto}
+#graphControls{margin-left:auto}
+.overlay:not(:has(#branchMetric:not([hidden]))) #activityScope{max-width:155px}
+#activityScope,#modelLink,#backGraph{font-size:12px;padding-block:6px}
+#modelLink,#backGraph{color:#95dcff;text-decoration:none;padding-inline:11px;border:1px solid #31516a;border-radius:8px;background:#112437}
+#modelLink:hover,#backGraph:hover{background:#1b3d54}
+#fit{margin-left:0}
+#activityScope{max-width:165px}
+@container (max-width:600px){.overlay #heading{display:none}#activityScope{max-width:125px}.overlay{gap:5px}}
+@container (max-width:440px){#activityScope{max-width:95px}#branchMetric{max-width:85px}#graphControls{gap:4px}#modelLink{padding-inline:5px}.overlay{inset-inline:2px;gap:3px}#fit{padding-inline:2px}}
+.reporting .workspace{display:none}
+#modelsPage:not([hidden]){display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:16px 4px}
+#modelsPage .row{justify-content:flex-start;gap:20px}
+#modelsPage h2{font-size:18px}
+.modelSummary{margin-top:25px;color:#b4c6dd}
+.modelSummary strong{font-size:clamp(24px,3vw,38px);color:#edf7ff;font-weight:580;letter-spacing:-1px}
+#modelSamples{display:inline-block;margin-left:16px;font-size:14px;color:#72dcd2}
+#modelsPage p{font-size:13px;color:#9cb2cc;line-height:1.5}
+.modelScroll{overflow:auto;scrollbar-width:thin}
+#modelsPage table{width:100%;text-align:right;border-collapse:collapse;white-space:nowrap;font-size:13px;font-variant-numeric:tabular-nums}
+#modelsPage :is(td,th){padding:13px 12px;border-bottom:1px solid #8fb5e020}
+#modelsPage thead th{position:sticky;top:0;color:#99b4cd;font-size:12px;font-weight:500;background:#0e1b2b}
+#modelsPage th:first-child{text-align:left}
+#modelsPage small{display:block;color:#95abc6;font-weight:400;margin-top:5px}
+#modelsPage tbody tr:hover{background:#77cfff09}
+#modelsPage td:nth-child(2){font-weight:600;min-width:140px;width:20%}
+.volume{height:5px;background:#213348;border-radius:3px;margin-top:6px}
+.volume i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#56a7ff,#58e2c3)}
+.volume i.unknown{background:#8c9ab2}
+@media(max-width:720px){#modelsPage{max-height:65vh;min-width:0}#modelSamples{display:block;margin:8px 0 0}#modelsPage .row{gap:10px}}
 </style>
 <body class="welcome">
 <header id="toolbar">
 <div class="brand"><svg width="33" height="33" viewBox="0 0 36 36" fill="none" stroke="#7ed7ff" stroke-width="1.6"><circle cx="18" cy="18" r="12"/><ellipse cx="18" cy="18" rx="17" ry="6" transform="rotate(-36 18 18)"/><circle cx="28" cy="10" r="3" fill="#a6e5ff"/><circle cx="18" cy="18" r="3" fill="#7ed7ff"/></svg>Orbit <small>Agent Monitor</small></div>
-<select id="activityScope" aria-label="Activity scope" title="Filter the graph, event feed and timeline">
- <option value="">All activity</option>
- <option value="interactions">Agent interactions</option>
- <option value="cross">Cross-agent</option>
- <option value="subagents">Subagents</option>
- <option value="messages">Messages</option>
-</select>
 <nav><button id="history">Replay</button><button id="live" class="on">Live</button></nav>
 <div class="controls"><button id="play" aria-label="Play or pause">Ⅱ</button><select id="speed" aria-label="Playback speed"><option>1×</option><option selected>4×</option><option>16×</option><option>64×</option><option>256×</option></select><button id="tokenMode" aria-pressed="false" title="Switch between event counts and token usage">Events ⇄</button><small id="date"></small><span id="clock"></span></div>
 <button id="manage" class="connect">Sources</button><div id="health">Loading…</div>
@@ -278,6 +301,14 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
   <option value="tokens">Tokens</option><option value="uncached">Uncached</option><option value="tools">Tool calls</option>
   <option value="events">Events</option><option value="last">Latest</option>
  </select>
+ <div id="graphControls"><select id="activityScope" aria-label="Activity scope" title="Filter the graph, event feed and timeline">
+ <option value="">All activity</option>
+ <option value="interactions">Agent interactions</option>
+ <option value="cross">Cross-agent</option>
+ <option value="subagents">Subagents</option>
+ <option value="messages">Messages</option>
+</select>
+<a id="modelLink" href="#models" aria-controls="modelsPage">Models</a></div>
  <button id="fit" title="Restore the session view" hidden>Reset</button>
 </div>
 <div class="legend" id="legend"></div></section>
@@ -300,6 +331,13 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
  <div id="feed"></div>
 </aside>
 </div>
+<section id="modelsPage" hidden>
+ <div class="row"><div id="modelControls"><a href="#" id="backGraph">← Graph</a></div><h2>Token usage by model</h2></div>
+ <div class="modelSummary"><strong id="modelTotal">0</strong> tokens <span id="modelSamples"></span></div>
+ <p>Through the playhead · Shared requests count once. Total tokens include cached input. Auto means the exact model was not reported.</p>
+ <div class="modelScroll"><table><thead><tr><th>Model / agent</th><th>Total tokens</th><th>Share</th><th>New input</th><th>Cached input</th><th>Output</th><th>Cache hit</th><th>Requests</th></tr></thead><tbody id="modelRows"></tbody></table>
+ <div class="empty" id="noUsage">No recorded token usage for this selection.</div></div>
+</section>
 <section class="timeline">
 <div id="track"><canvas id="bars"></canvas><span id="barGuide" hidden></span><input type="range" min="0" max="100000" id="seek" aria-label="Playback position"></div><div class="row" id="range"></div></section>
 </main>
@@ -394,13 +432,14 @@ function clearLegacyRoute(){
 clearLegacyRoute()
 window.addEventListener('hashchange',clearLegacyRoute)
 </script>
-<script src="./sources.js?v=local7"></script>
+<script src="./sources.js?v=local8"></script>
 <script src="./session-tree.js?v=3"></script>
-<script src="./usage.js?v=1"></script>
-<script src="./branch-metrics.js?v=4"></script>
+<script src="./usage.js?v=2"></script>
+<script src="./branch-metrics.js?v=5"></script>
 <script src="./branches.js?v=6"></script>
 <script src="./branch-graph.js?v=4"></script>
 <script src="./devices.js?v=4"></script>
-<script src="./network.js?v=cloud30-interactions"></script>
+<script src="./network.js?v=cloud31-models"></script>
+<script src="./models.js?v=1"></script>
 </body>
 </html>

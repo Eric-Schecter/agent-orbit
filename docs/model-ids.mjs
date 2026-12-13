@@ -2,9 +2,19 @@
 // private suffix must never make it into a saved label or a cloud payload.
 export const modelVersion=2
 const title=s=>s[0].toUpperCase()+s.slice(1)
+// Exact generation IDs only. Keep variants distinct without guessing retail names.
+const generationLabels=new Map([
+ ['gemini-4-neon','Gemini 4 Neon'],['gemini-4-neon-h','Gemini 4 Neon H'],
+ ['gemini-4-hydrogen','Gemini 4 Hydrogen'],
+ ['gemini-4-hydrogen-tiered-high','Gemini 4 Hydrogen Tiered High'],
+ ['gemini-3.8-flash-n','Gemini 3.8 Flash N'],
+ ['claude-opus-5-5-medium','Claude Opus 5.5 Medium'],
+ ['claude-sonnet-5-5-medium','Claude Sonnet 5.5 Medium']
+])
 export function modelLabel(value){
  if(typeof value!=='string'||value.length>96)return ''
  const id=value.toLowerCase()
+ if(generationLabels.has(id))return generationLabels.get(id)
  if(/^(?:codex-)?auto(?:-[a-z0-9-]+)?$/.test(id))return 'Auto'
  const deepseek=/^deepseek(?:-v([34](?:\.\d)?))?-(flash|pro|chat|reasoner)$/.exec(id)
  if(deepseek)return 'DeepSeek '+(deepseek[1]?'V'+deepseek[1]+' ':'')+title(deepseek[2])
@@ -31,6 +41,7 @@ export function modelLabel(value){
 // Do not forward arbitrary labels supplied in an extra event column.
 export function safeLabel(value){
  if(typeof value!=='string'||value.length>36)return ''
+ if([...generationLabels.values()].includes(value))return value
  return modelLabel(value.replaceAll(' ','-'))===value?value:''
 }
 

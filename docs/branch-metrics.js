@@ -4,7 +4,7 @@
 // A missing label must neither erase a known model nor inherit it on the row.
 function countModel(node,row){
  const label=row[10]
- if(!label||label==='Auto')node.partialModels=true
+ node.partialModels=!label||label==='Auto'
  if(!label)return
  if(label!=='Auto'||!node.lastModel){
   node.lastModel=label

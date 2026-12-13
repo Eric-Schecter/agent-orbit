@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto'
 import {lstat,readdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
+import {modelLabel} from '../docs/model-ids.mjs'
 import {newSession,addTurn} from './extra-turns.mjs'
 
 const family='Antigravity'
@@ -106,7 +107,31 @@ const tools=new Map([
  ['grep_search',['search','Search']],['find_by_name',['search','Search']],
  ['list_dir',['search','Search']],['view_image',['view_image','Images']]
 ])
+// Generation metadata links a model to exact step indices. Never count its
+// mirrored usage. Missing or conflicting labels leave the response unassigned.
+function stepModels(db){
+ const models=new Map()
+ if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gen_metadata'").get())return models
+ for(const {data} of db.prepare('SELECT data FROM gen_metadata WHERE length(data)<=4194304').iterate()){
+  try{
+   const g=fields(data,[1,2]),raw=fields(g[1],[19])[19]
+   if(!(raw instanceof Uint8Array)||raw.length>96||!(g[2] instanceof Uint8Array))continue
+   const id=Buffer.from(raw).toString('utf8')
+   if(!modelLabel(id))continue
+   let idx=0,shift=0
+   for(const byte of g[2]){
+    idx+=(byte&127)*2**shift
+    if(!valid(idx)||shift>49)break
+    if(byte&128){shift+=7;continue}
+    models.set(idx,models.has(idx)&&models.get(idx)!==id?'':id)
+    idx=shift=0
+   }
+  }catch{ /* An unsupported optional record must not drop usage. */ }
+ }
+ return models
+}
 function parse(db,filename){
+ const models=stepModels(db)
  const meta=db.prepare('SELECT cascade_id FROM trajectory_meta LIMIT 2').all()
  if(meta.length!==1||String(meta[0].cascade_id).toLowerCase()+'.db'!==filename)bad()
  const s=newSession(family,digest(filename)+'@Antigravity',family)
@@ -128,6 +153,8 @@ function parse(db,filename){
    const turn=turns.get(id)||{id,time,calls:[],usage:null}
    if(usage&&turn.usage&&JSON.stringify(turn.usage)!==JSON.stringify(usage))bad()
    if(usage)turn.usage=usage
+   const model=models.get(idx)
+   if(model)turn.model=turn.model===undefined||turn.model===model?model:''
    turns.set(id,turn)
    if(type===15)current=turn
   }

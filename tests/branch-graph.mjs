@@ -90,3 +90,5 @@ for(const [w,h] of [[365,415],[441,540],[1040,655]]){
   assert.deepEqual(focus,[hits[1]])
  }
 }
+
+assert.equal(api.modelCaption(summary([a,missing,b])),'GPT-6.2 Astra')

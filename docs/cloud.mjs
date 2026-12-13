@@ -1,5 +1,5 @@
-import {restoreModels} from './model-ids.mjs?v=2'
-import {subscribePublic} from './public-feed.mjs?v=3'
+import {restoreModels} from './model-ids.mjs?v=3'
+import {subscribePublic} from './public-feed.mjs?v=4'
 import {guestCache} from './guest-cache.mjs?v=1'
 
 // The viewer is read-only. Only the local collector writes to Firestore.
@@ -134,7 +134,7 @@ async function connect(config,ownerMode){
  const [appApi,api,authApi]=await Promise.all([sdk('app'),sdk('firestore'),ownerMode&&sdk('auth')])
  const app=appApi.initializeApp(config)
  // Refill older hours once so existing guest caches pick up the new source's history.
- const client={api,guestFeed:(...args)=>subscribePublic(...args,guestCache(config.projectId+'-ag1'))}
+ const client={api,guestFeed:(...args)=>subscribePublic(...args,guestCache(config.projectId+'-ag2'))}
  if(!ownerMode)return {...client,db:api.getFirestore(app)}
  const auth=authApi.initializeAuth(app,{
   persistence:authApi.browserSessionPersistence,

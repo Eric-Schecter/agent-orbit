@@ -1,7 +1,7 @@
 // Public queries are ordered by the oldest row in each UTC-hour page.
 // A cold visit opens six live hours. Reopening a recent snapshot rechecks
 // the last two hour buckets (including the last compaction) and any gap.
-import {safeLabel} from './model-ids.mjs?v=2'
+import {safeLabel} from './model-ids.mjs?v=3'
 const hour=3600000,week=168*hour
 const floorHour=ms=>Math.floor(ms/hour)*hour
 const duration=ms=>[hour,6*hour,24*hour,week].includes(ms)?ms:6*hour
