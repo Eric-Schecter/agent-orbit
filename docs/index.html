@@ -299,7 +299,7 @@ body:has(#orbitScene.openSand:not([hidden])){background:radial-gradient(ellipse 
 }
 @container (max-width:550px){.overlay:has(#branchMetric:not([hidden])) #orbitLink{display:none}}
 @container (max-width:330px){.overlay:has(#detail:not([hidden])) #orbitLink{display:none}}
-@media (max-width:820px){#orbitHint,#tableHeading{display:none}}
+@media (max-width:820px){#tableHeading{display:none}}
 @media (max-width:720px){
  #modelsPage.orbitOpen{height:clamp(394px,60svh,560px)}
  #modelControls{gap:5px;max-width:100%}
@@ -407,7 +407,7 @@ body:has(#orbitScene.openSand:not([hidden])){background:radial-gradient(ellipse 
  <div id="orbitPage" hidden>
   <div id="orbitScene" role="group" aria-label="Token usage by model provider"></div>
   <div id="orbitStatus" role="status">Preparing Token view…</div>
-  <div id="orbitCaption" hidden><div class="orbitStyle"><select id="orbitMaterial" aria-label="Token material"><option value="sand">Sand</option><option value="pieces">Pieces</option></select><span id="orbitUnit"></span></div><span id="orbitHint">Drag to orbit · Scroll to zoom</span><button id="orbitReset" aria-label="Reset camera">Reset camera</button></div>
+  <div id="orbitCaption" hidden><div class="orbitStyle"><select id="orbitMaterial" aria-label="Token material"><option value="sand">Sand</option><option value="pieces">Pieces</option></select><span id="orbitUnit"></span></div><button id="orbitReset" aria-label="Reset camera">Reset camera</button></div>
  </div>
  <div class="modelSummary"><strong id="modelTotal">0</strong> tokens <span id="modelSamples"></span></div>
  <div class="modelScroll"><table><thead><tr><th>Model / agent</th><th>Total tokens</th><th>Share</th><th>New input</th><th>Cached input</th><th>Output</th><th>Cache hit</th><th>Requests</th></tr></thead><tbody id="modelRows"></tbody></table>
