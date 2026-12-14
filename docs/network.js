@@ -12,6 +12,7 @@ const isExpanded=id=>!collapsed.has(id)
 const state={device:'',live:true,playing:false,project:'',agent:'',filter:'',window:6*hour,time:Date.now(),zoom:1,x:0,y:0}
 setupBranches()
 let agents={},all=[],rows=[],layout=[],links=[],hits=[],etag='',lastDraw=0,lastTick=0,dirty=true
+let tokenOrbit=null
 let start,end,cursor=0,loading=false,drag=null,scopeMembers=null
 function el(tag,parent,text,cls){
  const e=document.createElement(tag)
@@ -201,10 +202,10 @@ const bindings=new WeakMap()
 let landings=[],lastPreview=null
 function trackLanding(node,remaining){
  const entry=bindings.get(node)
- if(entry)landings.push({entry,due:(preview?preview.elapsed:state.time)+remaining})
+ if(entry)landings.push({entry,due:objectClock()+remaining})
 }
 function animateGrowth(now){
- const clock=preview?preview.elapsed:state.time
+ const clock=objectClock()
  if(lastPreview===preview){
   for(const {entry,due} of landings){
    if(clock>=due&&(entry.growthStart==null||now-entry.growthStart>=85))entry.growthStart=now
@@ -244,9 +245,12 @@ function paintDepartures(c,circle,label){
 // Only the overview ages out. The paged inspector remains a historical list.
 let nextExpiry=Infinity
 const holdTime=5000
-function objectClock(){return state.time+(preview?.elapsed||0)}
+// Finish the last animation in wall time without extending the date range.
+let tailMs=0
+let replaySpeed=parseFloat($('speed').value)||4
+function objectClock(){return state.time+(preview?.elapsed??tailMs*replaySpeed)}
 function objectLifetime(){
- return pulseDuration()+holdTime*(state.live||preview?1:parseFloat($('speed').value))
+ return pulseDuration()+holdTime*(state.live||preview?1:replaySpeed)
 }
 function recentObjects(items,limit,archive=false){
  const result=[],now=objectClock(),life=objectLifetime()
@@ -317,17 +321,17 @@ function purposeGraph(){
   if(!id.startsWith('cli:'))m.sessions.add(id)
   return m
  }
- const cutoff=state.time-pulseDuration()
+ const pulse=visiblePulses()
  for(let i=0;i<cursor;i++){
   const [t,id,k,dest,v,objects,purpose='Other']=rows[i]
   if(chosen&&chosen!==purpose)continue
+  const active=pulse(rows[i])
   const source=modelFor(id),family=source.family
   source.count++
   countModel(source,rows[i])
   // Communication is a relationship, never an intermediate purpose node.
   if(dest||purpose==='Collaboration'){
    const target=dest?modelFor(dest):null
-   const active=preview?rows[i]===preview.event:t>=cutoff
    const text=(flowNames[k]||kinds[k]||toolName(v))+' · '+name(id)+(dest?' → '+name(dest):' · '+toolName(v))
    if(!target||source===target){
     if(active)source.local.push({t,k,text})
@@ -344,14 +348,14 @@ function purposeGraph(){
   if(!node.edges.has(family))node.edges.set(family,{source,count:0,pulses:[]})
   const edge=node.edges.get(family)
   edge.count++
-  if((preview?rows[i]===preview.event:t>=cutoff))edge.pulses.push({t,k,action:rows[i][7]||toolName(v),hasTarget:Boolean(objects.length)})
+  if(active)edge.pulses.push({t,k,action:rows[i][7]||toolName(v),hasTarget:Boolean(objects.length)})
   const targets=objects
   if(targets.length)node.known++
   for(const obj of targets){
    if(!node.objects.has(obj.key))node.objects.set(obj.key,{...obj,count:0,pulses:[],project:agents[id][1]})
    const target=node.objects.get(obj.key)
    target.count++;target.t=t;target.action=rows[i][7]||toolName(v)
-   if((preview?rows[i]===preview.event:t>=cutoff))target.pulses.push({t,k,action:target.action})
+   if(active)target.pulses.push({t,k,action:target.action})
   }
  }
  const w=graph.clientWidth,h=graph.clientHeight
@@ -610,11 +614,11 @@ function find(t){
 }
 function rebuild(changed=false){
  preview=null
+ if(changed||state.live)tailMs=0
  updateProjects()
  const relevant=all.filter(e=>(!state.device||agents[e[1]][4]===state.device)&&(state.agent?e[1]===state.agent||e[3]===state.agent:
   !state.project||agents[e[1]][1]===state.project||agents[e[3]]?.[1]===state.project))
- // Filter on event time. The animation after the final event depends on
- // playback speed and must never push early events out of the selected range.
+ // Playback speed must never change the time range or its event counts.
  end=state.live?Date.now():relevant.at(-1)?.[0]??Date.now()
  start=state.window?end-state.window:relevant[0]?.[0]??end-hour
  rows=relevant.filter(e=>e[0]>=start&&e[0]<=end&&matchesActivity(e,activityScope))
@@ -629,7 +633,7 @@ function rebuild(changed=false){
  }
  if(!state.live&&rows.length){
   start=rows[0][0]
-  end=rows.at(-1)[0]+objectLifetime()+100
+  end=rows.at(-1)[0]
  }
  if(end<=start)end=start+1
  if(state.live)state.time=end
@@ -643,7 +647,9 @@ function rebuild(changed=false){
  for(const id of ['play','speed'])$(id).disabled=state.live
  dirty=true
 }
+let endedPlaying=false
 function mode(live){
+ endedPlaying=false
  state.live=live;state.playing=!live
  rebuild(true)
 }
@@ -659,13 +665,20 @@ const deviceMenu=createDeviceMenu(device,id=>{
  select()
  if(!state.live)state.time=Math.max(start,Math.min(end,before))
 })
-$('play').onclick=()=>{preview=null;if(state.time>=end)state.time=start;state.playing=!state.playing;dirty=true}
+$('play').onclick=()=>{
+ preview=null;endedPlaying=false
+ if(state.time>=end)state.time=start
+ state.playing=!state.playing;dirty=true
+}
 // A feed preview animates one row while the historical cursor stays fixed.
 let preview=null
 function pulseAge(t){
- return preview ? preview.elapsed : state.time-t
+ return preview ? preview.elapsed : objectClock()-t
 }
 function seek(t,playing=false){
+ endedPlaying=false
+ tokenOrbit?.seek(playing?find(t-550*replaySpeed):null)
+ tailMs=0
  landings=[]
  preview=null
  if(state.live){
@@ -675,10 +688,10 @@ function seek(t,playing=false){
  }
  state.playing=playing;state.time=t;dirty=true
 }
-function seekTimeline(fraction){
- seek(start+(end-start)*fraction,state.live||state.playing)
+function seekTimeline(fraction,playing=state.live||state.playing||endedPlaying){
+ seek(start+(end-start)*fraction,playing)
 }
-$('seek').oninput=e=>seekTimeline(Number(e.target.value)/100000)
+$('seek').oninput=e=>{if(!scrubbing)seekTimeline(Number(e.target.value)/100000)}
 let initialRange=true,guestView=false
 pages.style.display='none'
 const logs=new Map()
@@ -837,25 +850,37 @@ function showBar(){
 }
 // Use the same full-width coordinate system as the bars, including the endpoints.
 const slider=$('seek')
+let scrubbing=null
 function scrub(e){
+ if(scrubbing?.id!==e.pointerId)return
  const rect=track.getBoundingClientRect()
  const fraction=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width))
+ if(scrubbing.fraction===fraction)return
+ scrubbing.fraction=fraction
  slider.value=Math.round(100000*fraction)
- seekTimeline(fraction)
+ seekTimeline(fraction,scrubbing.playing)
 }
 slider.addEventListener('pointerdown',e=>{
- if(!e.isPrimary||e.button!==0)return
+ if(!e.isPrimary||e.button!==0||scrubbing)return
  e.preventDefault();slider.focus({preventScroll:true})
+ // Hold the playhead throughout the gesture, even over the last bin.
+ scrubbing={id:e.pointerId,playing:state.live||state.playing||endedPlaying}
  slider.setPointerCapture(e.pointerId)
  scrub(e)
 })
 track.addEventListener('pointermove',e=>{
- if(slider.hasPointerCapture(e.pointerId))scrub(e)
+ if(scrubbing)scrub(e)
  barX=e.clientX;showBar()
 })
-slider.addEventListener('pointerup',e=>{
- if(slider.hasPointerCapture(e.pointerId)){scrub(e);slider.releasePointerCapture(e.pointerId)}
-})
+function finishScrub(e){
+ if(!scrubbing||e.type!=='blur'&&scrubbing.id!==e.pointerId)return
+ if(e.type==='pointerup')scrub(e)
+ const {id}=scrubbing
+ scrubbing=null
+ if(slider.hasPointerCapture(id))slider.releasePointerCapture(id)
+}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])slider.addEventListener(type,finishScrub)
+window.addEventListener('blur',finishScrub)
 track.addEventListener('pointerleave',hideBar)
 track.addEventListener('pointercancel',hideBar)
 track.addEventListener('pointerup',e=>{if(e.pointerType==='touch')hideBar()})
@@ -954,7 +979,22 @@ function placeAgents(nodes,edges){
 }
 function pulseDuration(){
  if(preview)return 2600
- return state.live?7500:Math.max(1700,parseFloat($('speed').value)*1200)
+ return state.live?7500:Math.max(1700,replaySpeed*1200)
+}
+// At high speeds thousands of calls may share one frame. Sample only the
+// moving lights, keeping separate time slots for communication and tools.
+function visiblePulses(){
+ if(preview)return row=>row===preview.event
+ const duration=pulseDuration(),cutoff=objectClock()-duration
+ if(state.live||replaySpeed<=256||cursor-find(cutoff-1)<=192)return row=>row[0]>=cutoff
+ const slots=new Set()
+ return row=>{
+  if(row[0]<cutoff)return false
+  const slot=2*Math.floor(row[0]/(duration/96))+(row[3]?1:0)
+  if(slots.has(slot))return false
+  slots.add(slot)
+  return true
+ }
 }
 let statsFor=()=>''
 function linksToHub(edges,hub){return [...edges.values()].some(e=>e.to===hub)}
@@ -974,7 +1014,7 @@ function arrange(){
   collapsed.delete(family)
  }
  const byId=new Map(),edges=new Map(),models=new Map()
- const cutoff=state.time-pulseDuration()
+ const pulse=visiblePulses()
  function hubFor(id){
   const family=agents[id][0]
   if(!models.has(family))models.set(family,{id:family,family,model:true,count:0,col:color(id),objects:new Map(),unresolved:[],sessions:[],internal:0,measure:{value:null,share:null}})
@@ -997,7 +1037,8 @@ function arrange(){
   n.count++;n.hub.count++;n.lastAt=n.hub.lastAt=t
   countModel(n,rows[i]);countModel(n.hub,rows[i])
   const from=visible(n)
-  if(k==='failure'&&(preview?rows[i]===preview.event:t>=cutoff))(from.failed??=[]).push(t)
+  const active=pulse(rows[i])
+  if(k==='failure'&&active)(from.failed??=[]).push(t)
   if(b){
    const cli=b.startsWith('cli:')
    if(!cli&&scopeMembers&&!scopeMembers.has(b))continue
@@ -1007,18 +1048,18 @@ function arrange(){
    if(k==='spawn')dest.spawnedBy.add(a)
    if(from===to){
     from.internal=(from.internal||0)+1
-    if((preview?rows[i]===preview.event:t>=cutoff))(from.internalTimes??=[]).push(t)
+    if(active)(from.internalTimes??=[]).push(t)
    }else{
     const key=from.id+'>'+to.id+'|'+k
     if(!edges.has(key))edges.set(key,{from,to,weight:0,messages:[],kind:k,col:flowColors[k]||'#ffbd75'})
     const edge=edges.get(key)
     edge.weight++
-    if((preview?rows[i]===preview.event:t>=cutoff))edge.messages.push(t)
+    if(active)edge.messages.push(t)
    }
   }
   if(k==='tool'){
    const action=toolName(v)
-   if(!files.length&&(preview?rows[i]===preview.event:t>=cutoff))from.unresolved.push({t,action})
+   if(!files.length&&active)from.unresolved.push({t,action})
    for(const item of files){
     const object=typeof item==='string'?{type:'file',key:a+'/'+item,label:item}:item
     let target=from.objects.get(object.key)
@@ -1027,7 +1068,7 @@ function arrange(){
      from.objects.set(object.key,target)
     }
     target.t=t;target.action=action;target.count++
-    if((preview?rows[i]===preview.event:t>=cutoff))target.pulses.push({t,action})
+    if(active)target.pulses.push({t,action})
    }
   }
  }
@@ -1445,11 +1486,13 @@ graph.onpointercancel=graph.onlostpointercapture=e=>{
  if(drag?.id===e.pointerId){drag=null;graph.style.cursor=''}
 }
 graph.onpointerleave=()=>{tip.hidden=true;hovered=null}
-$('speed').onchange=()=>{landings=[];dirty=true}
+$('speed').onchange=()=>{replaySpeed=parseFloat($('speed').value);landings=[];dirty=true}
 new ResizeObserver(()=>{dirty=true}).observe(graph)
 function frame(t){
  const dt=Math.min(100,t-lastTick);lastTick=t
  if(all.length){
+  if(state.live||state.playing||state.time<end||preview)tailMs=0
+  else tailMs=Math.min(holdTime+1700,tailMs+dt)
   if(state.live){
    end=state.time=Date.now()
    if(state.window){
@@ -1457,12 +1500,13 @@ function frame(t){
     if(rows.length&&rows[0][0]<start)rebuild()
    }
   }
-  else if(state.playing){
-   const next=rows[find(state.time)]?.[0]
-   const prev=rows[find(state.time)-1]?.[0]
+  else if(state.playing&&!scrubbing){
+   const nextIndex=find(state.time)
+   const next=rows[nextIndex]?.[0]
+   const prev=rows[nextIndex-1]?.[0]
    if(next-state.time>60000&&state.time-prev>objectLifetime())state.time=next-1000
-   state.time=Math.min(end,state.time+dt*parseFloat($('speed').value))
-   if(state.time>=end)state.playing=false
+   state.time=Math.min(end,state.time+dt*replaySpeed)
+   if(state.time>=end){state.playing=false;endedPlaying=true}
   }
   const index=find(state.time)
   if(dirty||index!==cursor||objectClock()>=nextExpiry){
@@ -1475,6 +1519,7 @@ function frame(t){
    preview.elapsed=t-preview.started
   }
   if($('modelsPage').hidden){animateScene(t);animateGrowth(t)}
+  tokenOrbit?.frame(t,!scrubbing&&(state.live||state.playing),!scrubbing&&!state.live&&state.time>=end)
   if(t-lastDraw>130){
    lastDraw=t;timeline()
    $('play').textContent=state.playing?'Ⅱ':'▶'

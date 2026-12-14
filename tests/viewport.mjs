@@ -7,9 +7,14 @@ const read=name=>readFileSync(new URL('../docs/'+name,import.meta.url),'utf8')
 const html=read('index.html')
 assert.match(html,/<button id="fit"[^>]* hidden>/)
 assert.doesNotMatch(html,/aria-label="Zoom (in|out)"/)
+assert.equal(html.match(/<a [^>]*href="#orbit"[^>]*>Token<\/a>/g)?.length,2)
+assert.doesNotMatch(html,/Token Orbit/)
 const element=()=>({
  hidden:true,style:{},classList:{toggle(){}},clientWidth:800,clientHeight:500,
- append(){},after(){},replaceChildren(){},setAttribute(){},addEventListener(){},setPointerCapture(){}
+ append(){},after(){},replaceChildren(){},setAttribute(){},focus(){},
+ handlers:{},addEventListener(type,fn){(this.handlers[type]??=[]).push(fn)},
+ setPointerCapture(id){this.pointer=id},hasPointerCapture(id){return this.pointer===id},
+ releasePointerCapture(){this.pointer=null},getBoundingClientRect(){return {left:0,width:1000}}
 })
 const elements=new Map()
 const get=id=>{
@@ -93,3 +98,82 @@ assert(match('message','b','messages'))
 assert(!match('reply','','messages'))
 assert(!match('tool','','interactions'))
 assert(match('stop','b','interactions'))
+
+// The data cursor stops at the last event. Only animation time advances after it.
+get('modelsPage').hidden=false
+ctx.renderModelUsage=()=>{}
+ctx.timeline=()=>{}
+const readState=expr=>vm.runInContext(expr,ctx)
+readState("guestView=true;state.window=0;all=[[1000,'a','tool',''],[66536,'a','dispatch','c']]")
+const speed=get('speed')
+const choices=html.match(/<select id="speed"[^>]*>([\s\S]*?)<\/select>/)[1]
+let tick=0
+for(const rate of [1024,4096,16384]){
+ assert(choices.includes('<option>'+rate+'×</option>'))
+ get('history').onclick()
+ get('play').onclick()
+ speed.value=rate+'×'
+ speed.onchange()
+ ctx.frame(tick+=10)
+ assert.equal(readState('state.time'),1000)
+ assert.equal(readState('state.playing'),false)
+ get('play').onclick()
+ ctx.frame(tick+=3)
+ assert.equal(readState('state.time'),1000+3*rate)
+ ctx.frame(tick+=100)
+ assert.equal(readState('state.playing'),false)
+ assert.equal(readState('cursor'),2)
+ assert.equal(ctx.pulseAge(66536),0)
+ ctx.frame(tick+=50)
+ assert.equal(ctx.pulseAge(66536),50*rate)
+ assert.equal(readState('state.time'),66536)
+ assert.equal(readState('end'),66536)
+ get('play').onclick()
+ ctx.frame(tick+=1)
+ assert.equal(ctx.objectClock(),1000+rate)
+}
+
+// Busy frames can thin the lights, but must keep both kinds of activity and all events.
+readState("all=Array.from({length:500},(_,i)=>i%2?[1000,'a','dispatch','c']:[1000,'a','tool','']);mode(false)")
+ctx.frame(tick+=1)
+assert.equal(readState('cursor'),500)
+assert.equal(readState('rows.filter(visiblePulses()).map(row=>row[2]).join()'),'tool,dispatch')
+
+// A slow click or drag at the end of a fast replay must not turn into a pause.
+const seeks=[]
+ctx.mockOrbit={seek(from){seeks.push(from)},frame(){}}
+readState("tokenOrbit=mockOrbit; all=[[1000,'a','tool',''],[21601000,'a','tool','']];mode(false)")
+function scrub(type,x){
+ const target=get(type==='pointermove'?'track':'seek')
+ for(const fn of target.handlers[type])fn({...pointer(x,0),type,preventDefault(){}})
+}
+scrub('pointerdown',995)
+const held=readState('state.time')
+ctx.frame(tick+=90)
+assert.equal(readState('state.time'),held)
+scrub('pointermove',500)
+scrub('pointerup',500)
+assert.equal(seeks.length,2)
+assert(seeks.every(from=>from!==null))
+assert.equal(readState('state.time'),10801000)
+ctx.frame(tick+=10)
+assert(readState('state.time')>10801000)
+assert(readState('state.playing'))
+
+// Natural completion keeps the replay intent. An explicit pause overrides it.
+scrub('pointerdown',995)
+scrub('pointerup',995)
+ctx.frame(tick+=90)
+assert(readState('state.time===end&&!state.playing'))
+scrub('pointerdown',400)
+scrub('pointerup',400)
+assert(readState('state.playing'))
+get('play').onclick()
+for(const finish of ['pointerup','pointercancel','lostpointercapture']){
+ scrub('pointerdown',300)
+ scrub(finish,300)
+ ctx.frame(tick+=90)
+ assert(readState('!scrubbing&&!state.playing'))
+ assert.equal(readState('state.time'),6481000)
+ assert.equal(seeks.at(-1),null)
+}

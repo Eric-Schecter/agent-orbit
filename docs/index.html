@@ -229,13 +229,13 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 #graphControls,#modelControls{display:flex;align-items:center;gap:8px;pointer-events:auto}
 #graphControls{margin-left:auto}
 .overlay:not(:has(#branchMetric:not([hidden]))) #activityScope{max-width:155px}
-#activityScope,#modelLink,#backGraph{font-size:12px;padding-block:6px}
-#modelLink,#backGraph{color:#95dcff;text-decoration:none;padding-inline:11px;border:1px solid #31516a;border-radius:8px;background:#112437}
-#modelLink:hover,#backGraph:hover{background:#1b3d54}
+#activityScope,.viewLink{font-size:12px;padding-block:6px}
+.viewLink{white-space:nowrap;color:#95dcff;text-decoration:none;padding-inline:11px;border:1px solid #31516a;border-radius:8px;background:#112437}
+.viewLink:hover{background:#1b3d54}
 #fit{margin-left:0}
 #activityScope{max-width:165px}
 @container (max-width:600px){.overlay #heading{display:none}#activityScope{max-width:125px}.overlay{gap:5px}}
-@container (max-width:440px){#activityScope{max-width:95px}#branchMetric{max-width:85px}#graphControls{gap:4px}#modelLink{padding-inline:5px}.overlay{inset-inline:2px;gap:3px}#fit{padding-inline:2px}}
+@container (max-width:440px){#activityScope{max-width:95px}#branchMetric{max-width:85px}#graphControls{gap:4px}.viewLink{padding-inline:5px}.overlay{inset-inline:2px;gap:3px}#fit{padding-inline:2px}}
 .reporting .workspace{display:none}
 #modelsPage:not([hidden]){display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:16px 4px}
 #modelsPage .row{justify-content:flex-start;gap:20px}
@@ -255,12 +255,69 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 .volume i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#56a7ff,#58e2c3)}
 .volume i.unknown{background:#8c9ab2}
 @media(max-width:720px){#modelsPage{max-height:65vh;min-width:0}#modelSamples{display:block;margin:8px 0 0}#modelsPage .row{gap:10px}}
+.viewLink[aria-current]{color:#071b2c;background:#8dd8ff;border-color:transparent}
+#modelsPage.orbitOpen :is(.modelSummary,.modelScroll,#tableHeading){display:none}
+#modelsPage.orbitOpen{padding-bottom:0}
+#orbitCache:not([hidden]){display:flex;gap:6px;align-items:center;cursor:pointer;margin-left:auto;color:#c0d5ea;font-size:13px}
+#includeCache{accent-color:#83d6ff}
+#orbitPage:not([hidden]){flex:1;position:relative;display:flex;flex-direction:column;min-height:0}
+#orbitScene{position:relative;flex:1;min-height:0;touch-action:none;cursor:grab;user-select:none;container-type:size;overflow:hidden}
+#orbitScene:active{cursor:grabbing}
+#orbitScene canvas{position:absolute;inset:0}
+#orbitStatus{position:absolute;top:48%;left:5%;width:90%;text-align:center;color:#afc5dd;pointer-events:none}
+#orbitCaption:not([hidden]){display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#9cb4cf;gap:8px}
+.orbitStyle{display:flex;gap:9px;align-items:center}
+#orbitMaterial{font-size:12px;color:#bce6ff;padding-block:5px}
+@media(max-width:410px){#orbitCaption:not([hidden]):has(#orbitUnit:not(:empty)){flex-wrap:wrap}#orbitReset{margin-left:auto}}
+#orbitReset{font-size:12px;padding:4px 7px;color:#a2cbeb;border-color:transparent;background:none}
+#orbitReset:hover{background:#17293a}
+#orbitScene .port,#orbitSum{position:absolute;z-index:1;text-align:center;transform:translate(-50%,-50%);white-space:nowrap;font-variant-numeric:tabular-nums;text-shadow:0 1px 7px #020813}
+#orbitScene .port{width:min(26%,35cqh,260px);line-height:1.5;cursor:help}
+#orbitScene .port strong{display:block;overflow:hidden;text-overflow:ellipsis;font-size:clamp(11px,min(2cqw,2.8cqh),17px);font-weight:600}
+#orbitScene .port output{font:500 clamp(10px,min(1.6cqw,2.35cqh),15px) ui-monospace,monospace;color:#e2efff}
+#orbitScene.docked .port{width:min(calc(100% / var(--ports) - 2px),260px);background:#081323da;border-radius:8px;padding:3px 1px}
+@container(max-width:350px){#orbitScene.docked .port strong{font-size:10px}}
+#orbitSum{pointer-events:none;line-height:1.1;background:radial-gradient(ellipse,#081223cf,transparent 75%);padding:6px 14px}
+#orbitSum strong{display:block;font-size:clamp(12px,min(4.2cqw,5.1cqh),40px);font-weight:570;letter-spacing:-.04em}
+#orbitSum small{display:block;font-size:clamp(9px,min(1.55cqw,2cqh),13px);color:#aec7dd;margin-top:4px;letter-spacing:.16em}
+#orbitSum span:not(:empty){display:block;font-size:clamp(9px,min(1.6cqw,2.2cqh),14px);color:#aec7dd;margin-top:5px;letter-spacing:0}
+body:has(#orbitScene.openSand:not([hidden])){background:radial-gradient(ellipse 66% 75% at 48% 51%,#07192b 0%,#030c19 64%,#020711 100%) fixed}
+#orbitScene.openSand #orbitSum{left:1%;top:4%;transform:none;text-align:left;background:radial-gradient(ellipse,#030b19b8,transparent 75%);padding:0;text-shadow:0 1px 5px #020813,0 0 9px #020813}
+#orbitScene.openSand canvas{mask-image:linear-gradient(#000 82%,transparent 100%)}
+#orbitScene.openSand .port strong{font-size:clamp(11px,min(2cqw,3.24cqh),18px)}
+#orbitScene.openSand .port output{font:550 clamp(10px,min(1.65cqw,2.56cqh),16px) system-ui,sans-serif}
+#orbitScene.openSand.docked .port{background:none}
+#orbitScene.openSand.docked #orbitSum{top:54px}
+@media(prefers-reduced-motion:no-preference){#orbitScene.openSand #orbitSum{transition:top .32s ease}}
+@container (max-width:690px) or (max-aspect-ratio:3/2){
+ #orbitScene.openSand canvas{mask-image:linear-gradient(#000 72%,transparent 89%)}
+ #orbitScene.openSand #orbitSum,#orbitScene.openSand.docked #orbitSum{top:auto;bottom:2%;left:50%;transform:translateX(-50%);text-align:center}
+}
+@container (max-width:530px){
+ #orbitSum small,#orbitSum span:not(:empty){margin-top:2px}
+ #orbitSum{line-height:1.05;background:radial-gradient(ellipse,#081223 45%,transparent 74%)}
+}
+@container (max-width:550px){.overlay:has(#branchMetric:not([hidden])) #orbitLink{display:none}}
+@container (max-width:330px){.overlay:has(#detail:not([hidden])) #orbitLink{display:none}}
+@media (max-width:820px){#orbitHint,#tableHeading{display:none}}
+@media (max-width:720px){
+ #modelsPage.orbitOpen{height:clamp(394px,60svh,560px)}
+ #modelControls{gap:5px;max-width:100%}
+ #modelControls .viewLink{padding-inline:7px}
+ #modelControls #activityScope{min-width:0;max-width:32vw;flex:1}
+ #orbitCache:not([hidden]){font-size:12px}
+ #orbitCaption,#orbitReset{font-size:11px}
+}
 </style>
 <body class="welcome">
 <header id="toolbar">
 <div class="brand"><svg width="33" height="33" viewBox="0 0 36 36" fill="none" stroke="#7ed7ff" stroke-width="1.6"><circle cx="18" cy="18" r="12"/><ellipse cx="18" cy="18" rx="17" ry="6" transform="rotate(-36 18 18)"/><circle cx="28" cy="10" r="3" fill="#a6e5ff"/><circle cx="18" cy="18" r="3" fill="#7ed7ff"/></svg>Orbit <small>Agent Monitor</small></div>
 <nav><button id="history">Replay</button><button id="live" class="on">Live</button></nav>
-<div class="controls"><button id="play" aria-label="Play or pause">Ⅱ</button><select id="speed" aria-label="Playback speed"><option>1×</option><option selected>4×</option><option>16×</option><option>64×</option><option>256×</option></select><small id="date"></small><span id="clock"></span></div>
+<div class="controls"><button id="play" aria-label="Play or pause">Ⅱ</button>
+<select id="speed" aria-label="Playback speed">
+ <option>1×</option><option selected>4×</option><option>16×</option><option>64×</option>
+ <option>256×</option><option>1024×</option><option>4096×</option><option>16384×</option>
+</select><small id="date"></small><span id="clock"></span></div>
 <button id="manage" class="connect">Sources</button><div id="health">Loading…</div>
 </header>
 <div id="landing">
@@ -313,7 +370,8 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
  <option value="subagents">Subagents</option>
  <option value="messages">Messages</option>
 </select>
-<a id="modelLink" href="#models" aria-controls="modelsPage">Models</a></div>
+<a id="modelLink" class="viewLink" href="#models" aria-controls="modelsPage">Models</a>
+<a id="orbitLink" class="viewLink" href="#orbit" aria-controls="orbitPage">Token</a></div>
  <button id="fit" title="Restore the session view" hidden>Reset</button>
 </div>
 <div class="legend" id="legend"></div></section>
@@ -337,7 +395,20 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 </aside>
 </div>
 <section id="modelsPage" hidden>
- <div class="row"><div id="modelControls"><a href="#" id="backGraph">← Graph</a></div><h2>Token usage by model</h2></div>
+ <div class="row" id="reportBar">
+  <div id="modelControls">
+   <a href="#" id="backGraph" class="viewLink">← Graph</a>
+   <a href="#models" class="viewLink" id="toModels">Models</a>
+   <a href="#orbit" class="viewLink" id="toOrbit">Token</a>
+  </div>
+  <h2 id="tableHeading">Token usage by model</h2>
+  <label id="orbitCache" hidden><input id="includeCache" type="checkbox" checked> Include cache</label>
+ </div>
+ <div id="orbitPage" hidden>
+  <div id="orbitScene" role="group" aria-label="Token usage by model provider"></div>
+  <div id="orbitStatus" role="status">Preparing Token view…</div>
+  <div id="orbitCaption" hidden><div class="orbitStyle"><select id="orbitMaterial" aria-label="Token material"><option value="sand">Sand</option><option value="pieces">Pieces</option></select><span id="orbitUnit"></span></div><span id="orbitHint">Drag to orbit · Scroll to zoom</span><button id="orbitReset" aria-label="Reset camera">Reset camera</button></div>
+ </div>
  <div class="modelSummary"><strong id="modelTotal">0</strong> tokens <span id="modelSamples"></span></div>
  <div class="modelScroll"><table><thead><tr><th>Model / agent</th><th>Total tokens</th><th>Share</th><th>New input</th><th>Cached input</th><th>Output</th><th>Cache hit</th><th>Requests</th></tr></thead><tbody id="modelRows"></tbody></table>
  <div class="empty" id="noUsage">No recorded token usage for this selection.</div></div>
@@ -432,12 +503,12 @@ window.addEventListener('hashchange',clearLegacyRoute)
 </script>
 <script src="./sources.js?v=local8"></script>
 <script src="./session-tree.js?v=3"></script>
-<script src="./usage.js?v=2"></script>
+<script src="./usage.js?v=3"></script>
 <script src="./branch-metrics.js?v=5"></script>
 <script src="./branches.js?v=6"></script>
 <script src="./branch-graph.js?v=4"></script>
 <script src="./devices.js?v=4"></script>
-<script src="./network.js?v=cloud34-mirror"></script>
-<script src="./models.js?v=1"></script>
+<script src="./network.js?v=cloud37-seek"></script>
+<script src="./models.js?v=13-arrival"></script>
 </body>
 </html>

@@ -33,33 +33,46 @@ function showCacheHit(element,usage){
 // A request can be split across tools or documents. Resolve labels only
 // within the same usage group, never from a nearby event in the session.
 function modelUsage(data,limit=data.length,familyOf=()=>null){
- const requests=new Map()
+ const requests=new Map(),sessionLabels=new Map()
  for(let i=0;i<limit;i++){
-  const row=data[i],u=row[8]
+  const row=data[i],u=row[8],source=row[1],label=row[10]
+  // Keep only visible evidence from this session. A delegation target
+  // belongs to another agent and cannot tell us who served the caller.
+  if(label&&label!=='Auto'){
+   if(!sessionLabels.has(source))sessionLabels.set(source,new Set())
+   sessionLabels.get(source).add(label)
+  }
   if(u?.group==null||!Number.isSafeInteger(u.total))continue
   let req=requests.get(u.group)
   if(!req){
-   req={u,source:row[1],label:'',auto:false,conflict:false}
+   req={u,source,label:'',auto:false,conflict:false,mixed:false}
    requests.set(u.group,req)
-  }
-  const label=row[10]
+  }else if(req.source!==source)req.mixed=true
   if(label==='Auto')req.auto=true
   else if(label){
    if(req.label&&req.label!==label)req.conflict=true
    req.label=label
   }
  }
- const groups=new Map()
+ const groups=new Map(),missing=new Map()
  let total=0,identified=0
- for(const {u,source,label,auto,conflict} of requests.values()){
+ for(const {u,source,label,auto,conflict,mixed} of requests.values()){
   const model=conflict?'Conflicting labels':label||(auto?'Auto':'Unreported')
   if(!groups.has(model))groups.set(model,{model,total:0,input:0,cached:0,output:0,requests:0,agents:new Set()})
   const g=groups.get(model)
   g.requests++;g.total+=u.total;g.input+=u.input;g.cached+=u.cached;g.output+=u.output
   const family=familyOf(source)
   if(family)g.agents.add(family)
+  // Partition missing usage after deduplication, without manufacturing
+  // model labels or exposing session identifiers in the report.
+  if(!label&&!mixed&&family){
+   if(!missing.has(source))missing.set(source,{family,labels:sessionLabels.get(source),total:0,cached:0})
+   const part=missing.get(source)
+   part.total+=u.total;part.cached+=u.cached
+  }
   total+=u.total
   if(label&&!conflict)identified+=u.total
  }
- return {total,identified,requests:requests.size,groups:[...groups.values()].sort((a,b)=>b.total-a.total||a.model.localeCompare(b.model))}
+ return {total,identified,requests:requests.size,missing:[...missing.values()],
+  groups:[...groups.values()].sort((a,b)=>b.total-a.total||a.model.localeCompare(b.model))}
 }
