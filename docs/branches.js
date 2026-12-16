@@ -6,9 +6,52 @@ const branchView={id:'',events:false,highlight:'',rows:new Map(),scope:null}
 const shortTokens=new Intl.NumberFormat('en-US',{notation:'compact',maximumSignificantDigits:3})
 const exactNumber=value=>value==null?'Unavailable':value.toLocaleString('en-US')
 const usageText=value=>value==null?'—':shortTokens.format(value)
-const topPurposes=stats=>[...stats.purposes].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+const topPurposes=stats=>stats.top??=[...stats.purposes].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
 const purposeHeading=s=>s.heading??=topPurposes(s).slice(0,2).map(([p])=>p).join(' · ')||(s.events?'Session activity':'Recipient only')
 const rankLabels={tokens:'Tokens',uncached:'Uncached tokens',tools:'Tool calls',events:'Events',last:'Last activity'}
+
+// The session role is a routing alias. Describe only this subagent's visible
+// work, using the same primary category as its icon and up to one secondary.
+const activityTypes=new Map([
+ ['Read',['File reader','reads file contents']],
+ ['Search',['Search assistant','finds files or matching text']],
+ ['Edit',['Editor','changes files']],
+ ['Build',['Builder','compiles or packages code']],
+ ['Verify',['Verifier','runs tests or checks']],
+ ['Debug',['Debugger','investigates errors']],
+ ['Media',['Media processor','works with media files']],
+ ['Images',['Image inspector','examines images or screenshots']],
+ ['Git',['Git assistant','works with version control']],
+ ['Scripts',['Script runner','runs scripts or shell commands']],
+ ['Browser',['Browser operator','interacts with web pages']],
+ ['Network',['Network client','requests online resources']],
+ ['Benchmark',['Performance tester','measures performance']],
+ ['Launch',['Launcher','starts applications or services']],
+ ['Processes',['Process manager','monitors or controls processes']],
+ ['Progress',['Planner','tracks task progress']],
+ ['Batch',['Batch processor','runs operations in batches']],
+ ['Collaboration',['Coordinator','coordinates with other agents']]
+])
+function subagentSummary(n){
+ if(!n.mark)return ''
+ const own=n.usage.own
+ const secondary=activityTypes.get(topPurposes(own)[1]?.[0])
+ const sentence=action=>action[0].toUpperCase()+action.slice(1)+'.'
+ let primary=activityTypes.get(n.mark)
+ if(!own.tools){
+  if(n.lastKind==='message'||n.lastKind==='reply')primary=['Messenger','exchanges messages with other agents']
+  if(n.lastKind==='spawn'||n.lastKind==='dispatch')primary=['Delegator','delegates work to another agent']
+ }
+ if(!primary){
+  const reason=secondary?sentence(secondary[1])+' Other activity is unclassified.':
+   !own.events?'No activity from this subagent yet.':
+   own.tools?'Tool activity is unclassified.':'Not enough visible activity.'
+  return 'Type  Unknown\nPurpose  '+reason+'\n'
+ }
+ const [type,action]=primary
+ const purpose=sentence(action+(secondary?' and '+secondary[1]:''))
+ return 'Type  '+type+' · Inferred\nPurpose  '+purpose+'\n'
+}
 
 function branchMode(){
  const available=!purposeMode&&!state.agent&&all.length>0
@@ -163,7 +206,7 @@ function renderBranches(byId){
   const summary=focused?(n.id===branchView.id?'Lead session':'Subagent'):count?count+(count===1?' subagent':' subagents'):n.depth?'Solo':'Unknown parent'
   const model=focused?modelCaption(n):''
   const subtitle=identity+'  ·  '+summary+(model?' · '+model:'')
-  const tip=identity+(focused?modelDetails(n):'')+'\n'+exactNumber(s.events)+(s.events===1?' event':' events')+' · '+exactNumber(s.tools)+(s.tools===1?' tool call':' tool calls')+'\n'+
+  const tip=subagentSummary(n)+identity+(focused?modelDetails(n):'')+'\n'+exactNumber(s.events)+(s.events===1?' event':' events')+' · '+exactNumber(s.tools)+(s.tools===1?' tool call':' tool calls')+'\n'+
    (s.samples?exactNumber(s.tokens)+' recorded tokens\n'+exactNumber(s.cached)+' cached · '+exactNumber(metricValue(s,'uncached'))+' uncached\nInput cache hit rate  '+cacheHitRate(s):'Token usage unavailable')+
    (s.last!=null?'\nLast event  '+date(s.last)+' '+clock(s.last):'')+
    (focused?'\nInspect session':'\nInspect branch')
@@ -176,13 +219,22 @@ function renderBranches(byId){
   }
   keep.add(n.id)
   const own=metricValue(usage.own,field)??0
-  const signature=JSON.stringify([i,heading,label,subtitle,tip,field,max,own,v])
+  const signature=JSON.stringify([i,heading,label,subtitle,tip,field,max,own,v,n.mark])
   if(button.signature!==signature){
    button.signature=signature
    button.title=tip
    button.replaceChildren()
    el('span',button,'#'+(i+1),i<3?'rank topRank':'rank')
-   el('strong',button,heading)
+   const title=el('strong',button,heading)
+   if(n.mark){
+    const icon=document.createElementNS('http://www.w3.org/2000/svg','svg')
+    icon.setAttribute('viewBox','0 0 24 24')
+    icon.setAttribute('aria-hidden','true')
+    icon.style.color=intentColors[n.mark]||'#afc3db'
+    const path=document.createElementNS(icon.namespaceURI,'path')
+    path.setAttribute('d',activityShapes[n.mark])
+    icon.append(path);title.prepend(icon)
+   }
    el('b',button,label)
    el('small',button,subtitle)
    if(field!=='last'){

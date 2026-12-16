@@ -123,3 +123,25 @@ for(const [width,height] of [[1040,580],[580,1040],[300,300]]){
   }
  }
 }
+
+// Seven-day view. Include incomplete columns at the circular seam and
+// check the largest possible neighboring icons as well as the smallest.
+for(const count of [359,360,361,421]){
+ const parents=Array.from({length:47},(_,i)=>session('p'+i))
+ const tasks=Array.from({length:count},(_,i)=>session('t'+i,'p'+(i%16)))
+ const {hub}=orbit([...parents,...tasks],750,450)
+ const marked=hub.sessions.filter(n=>n.parent)
+ for(const n of marked)Object.assign(n,{mark:'Scripts',strength:0})
+ api.sessionOrbits(hub,750,450)
+ for(const n of marked)assert(n.r>=4.8)
+ const positions=marked.map(n=>[n.x,n.y])
+ for(const n of marked)Object.assign(n,{mark:'Verify',strength:1})
+ api.sessionOrbits(hub,750,450)
+ assert.deepEqual(marked.map(n=>[n.x,n.y]),positions)
+ for(const n of marked){
+  assert(Math.hypot(n.x-hub.x,n.y-hub.y)+n.r<=225)
+  for(const other of hub.sessions){
+   if(other!==n)assert(Math.hypot(n.x-other.x,n.y-other.y)>n.r+other.r)
+  }
+ }
+}

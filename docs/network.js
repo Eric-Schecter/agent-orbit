@@ -66,7 +66,8 @@ function sessionLegend(nodes){
  for(const n of nodes)if(!n.model)counts[Math.min(3,n.depth)]++
  const families=state.agent?[...new Set(nodes.map(n=>n.family))]:null
  const field=graphMetric($('branchMetric').value)
- const signature=families?'focus/'+families.join('/'):counts.join('/')+field
+ const marked=nodes.some(n=>n.mark)
+ const signature=families?'focus/'+families.join('/'):counts.join('/')+field+marked
  if(key.dataset.signature===signature)return
  key.dataset.signature=signature
  key.replaceChildren()
@@ -79,6 +80,7 @@ function sessionLegend(nodes){
    el('b',part,counts[i].toLocaleString('en-US'))
   }
   el('span',key,'Size = '+rankLabels[field].toLowerCase(),'encoding')
+  if(marked)el('span',key,'Icon = top activity')
   el('span',key,'Subagent share','arcKey')
   el('span',key,'Glow = recent activity')
  }else{
@@ -1035,6 +1037,7 @@ function arrange(){
  for(let i=0;i<cursor;i++){
   const [t,a,k,b,v,files]=rows[i],n=agent(a)
   n.count++;n.hub.count++;n.lastAt=n.hub.lastAt=t
+  n.lastKind=k
   countModel(n,rows[i]);countModel(n.hub,rows[i])
   const from=visible(n)
   const active=pulse(rows[i])
@@ -1079,6 +1082,7 @@ function arrange(){
   for(const n of order){
    n.rootId=n.parent?.rootId||n.id
    n.usage=usage.get(n.id)
+   n.mark=subagentMark(n)
    for(const child of n.children)order.push(child)
   }
   graphMeasures(byId,$('branchMetric').value,branchView.id)
@@ -1236,11 +1240,13 @@ function sessionTip(n){
   lines.push('Session · '+measureTip({value:metricValue(own,graphMetric(field))},field))
   lines.push(exactNumber(own.events)+' events · '+exactNumber(own.tools)+' tool calls'+(own.samples?' · '+usageText(own.tokens)+' tokens':''))
   const top=topPurposes(own).slice(0,2)
-  if(top.length)lines.push(top.map(([p,count])=>p+' '+count).join(' · '))
+  if(top.length)lines.push((n.mark?'Top tools  ':'')+top.map(([p,count])=>p+' '+count).join(' · '))
+  else if(n.mark)lines.push(n.mark==='Collaboration'?'Message activity · No visible tool calls':
+   own.events?'No visible tool calls':'Recipient only · No visible tool calls')
  }else lines.push(exactNumber(n.count)+(n.count===1?' event':' events'))
  lines.push('Last activity  '+date(n.lastAt)+' '+clock(n.lastAt))
  if(!guestView)lines.push(n.p,n.id.split('/')[0])
- return lines.join('\n')
+ return subagentSummary(n)+lines.join('\n')
 }
 
 // Static links are evidence of delegation. Only actual events get comets.
@@ -1339,17 +1345,18 @@ function draw(){
   const recent=Math.exp(-Math.max(0,objectClock()-n.lastAt)/(duration*2))
   const lit=branch.has(n)
   const opacity=n.opacity*(branch.size&&!lit&&!n.model ? .37 : 1)
+  const compact=n.mark&&compactActivity(r)
   c.globalAlpha=opacity*(n.model||lit?1:.16+.84*recent)
   const glow=c.createRadialGradient(x,y,0,x,y,r*2.4)
   glow.addColorStop(0,col+(n.model?'47':'92'));glow.addColorStop(1,col+'00')
   circle(x,y,r*2.4,glow)
-  circle(x,y,r*1.26,null,col+'55')
-  c.globalAlpha=opacity*(n.model||lit?1:.67+.33*recent)
-  c.lineWidth=lit?1.9:1
+  if(!compact)circle(x,y,r*1.26,null,col+'55')
+  c.globalAlpha=opacity*(n.model||lit||compact?1:.67+.33*recent)
+  c.lineWidth=lit?1.9:compact?.8/z:1
   if(n.depth===0)c.setLineDash([3,3])
-  circle(x,y,r,'#0c1827',col)
+  circle(x,y,r,'#0c1827',compact&&!lit?col+'78':col)
   c.lineWidth=1;c.setLineDash([])
-  circle(x,y,r*.88,col+'1a')
+  if(!compact)circle(x,y,r*.88,col+'1a')
   for(const t of n.failed||[])failedPulse(c,n,pulseAge(t)/duration)
   for(const pulse of n.unresolved){
    const f=pulseAge(pulse.t)/duration
@@ -1395,7 +1402,10 @@ function draw(){
   }
  }
  c.globalAlpha=1
- if(!state.agent)drawRanks(c,layout,branch,hits,w,h,$('legend').offsetHeight)
+ if(!state.agent){
+  drawRanks(c,layout,branch,hits,w,h,$('legend').offsetHeight)
+  magnifyActivity(c,focus)
+ }
  if(!layout.length)label('No events in this time range',w/2,h/2,'#aabbcf')
  c.restore()
 }

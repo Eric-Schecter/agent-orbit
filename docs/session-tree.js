@@ -131,21 +131,35 @@ function sessionOrbits(hub,width,height,lead=null){
    let j=0
    for(let i=0;i<nodes.length;i++)nodes[i]??=solo[j++]
   }
-  // Dense tiers stagger neighboring dots within the band, never into another tier.
-  const lanes=Math.min(3,Math.ceil(10/pitch),Math.max(1,Math.floor(room/12)))
-  const laneGap=Math.min(12,room/(lanes+1))
-  const spacing=Math.min(36,pitch)
+  // Give busy subagent rings extra lanes, using more space inside the
+  // orbit than outside it so the outermost icons stay clear of the legend.
+  const icons=group.some(n=>n.mark)
+  const outside=Math.min(14,room*.32)
+  const span=room*.52+outside
+  const lanes=icons?Math.min(6,Math.ceil(17/pitch),1+Math.floor(span/11)):
+   Math.min(3,Math.ceil(10/pitch),Math.max(1,Math.floor(room/12)))
+  const laneGap=icons?Math.min(15,span/Math.max(1,lanes-1)):Math.min(12,room/(lanes+1))
+  const extent=(lanes-1)*laneGap
+  const inner=radius-(icons?Math.max(extent/2,extent-outside):extent/2)
+  // Complete the last column of slots, otherwise the first and last icons
+  // can land next to each other on the same lane where the circle closes.
+  const slots=Math.ceil(nodes.length/lanes)*lanes
+  const spacing=Math.min(36,length/slots)
+  const along=spacing*lanes*inner/radius
+  const cap=icons?Math.max(2,Math.min(17,room*.38,along*.44,lanes>1?laneGap*.44:Infinity)):
+   Math.max(2,Math.min(17,room*.38,spacing*lanes*.42,lanes>1?laneGap*.43:Infinity))
   let last=-spacing/2
   for(const [i,n] of nodes.entries()){
-   const goal=solo.length?(i+.5)*pitch:length*target(n)
+   const goal=lanes>1||solo.length?(i+.5)*length/slots:length*target(n)
    const pos=Math.min(length-(nodes.length-i-.5)*spacing,Math.max(last+spacing,goal))
    last=pos
-   const t=Math.PI/2+gap+pos/radius,offset=(i%lanes-(lanes-1)/2)*laneGap
-   n.x=hub.x+(radius+offset)*Math.cos(t)
-   n.y=hub.y+(radius+offset)*Math.sin(t)
-   const cap=Math.max(2,Math.min(17,room*.38,spacing*lanes*.42,lanes>1?laneGap*.43:Infinity))
+   const t=Math.PI/2+gap+pos/radius,d=inner+(i%lanes)*laneGap
+   n.x=hub.x+d*Math.cos(t)
+   n.y=hub.y+d*Math.sin(t)
    const weight=n.strength??Math.min(1,Math.log2(n.count+1)/9)
-   n.r=Math.max(1.5,cap*(.34+.66*weight))
+   // Leave room for a pictogram where the existing lane can accommodate it.
+   const base=n.mark?Math.min(10,cap*.68+1.2,cap*.9):cap*.34
+   n.r=Math.max(1.5,base+(cap-base)*weight)
   }
  }
 }

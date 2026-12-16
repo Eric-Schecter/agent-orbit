@@ -45,7 +45,8 @@ aside{display:flex;flex-direction:column;min-height:0}.feedhead{padding:17px 16p
 #graph.exploring{touch-action:none;cursor:grab}
 #fit{pointer-events:auto;margin-left:auto;padding:4px 9px;font-size:13px;background:transparent;border-color:transparent;color:#abc0d8}
 #networkTip{position:absolute;pointer-events:none;background:#101c2bf7;padding:9px 12px;border:1px solid #364c65;border-radius:7px;max-width:80%;font-size:12px;white-space:pre-line;line-height:1.6;overflow-wrap:anywhere}
-#networkTip.measureTip{width:max-content;max-width:calc(100% - 12px);padding:7px 10px;line-height:1.45}
+#networkTip.measureTip{width:max-content;max-width:min(356px,100% - 12px);padding:7px 10px;line-height:1.45;white-space:pre-wrap}
+#networkTip.measureTip::first-line{color:#92d6ff;font-weight:600}
 @container (max-width:540px){#networkTip.measureTip{font-size:11px}}
 #stats{flex-shrink:0;margin-inline-start:auto}
 #stats b{font-size:18px}
@@ -212,6 +213,7 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 .branchRow .rank{color:#8fa6c3;font:11px ui-monospace,monospace}
 .branchRow .topRank{color:#8ed7ff}
 .branchRow strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
+.branchRow strong svg{width:15px;height:15px;margin-right:5px;vertical-align:-3px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .branchRow b{font:12px ui-monospace,monospace;color:#d7edff}
 .branchRow small,.branchRow .splitMeter{grid-column:2/4}
 .branchRow small{font-size:11px;overflow-wrap:anywhere}
@@ -502,13 +504,13 @@ clearLegacyRoute()
 window.addEventListener('hashchange',clearLegacyRoute)
 </script>
 <script src="./sources.js?v=local8"></script>
-<script src="./session-tree.js?v=3"></script>
+<script src="./session-tree.js?v=5"></script>
 <script src="./usage.js?v=3"></script>
 <script src="./branch-metrics.js?v=5"></script>
-<script src="./branches.js?v=6"></script>
-<script src="./branch-graph.js?v=4"></script>
+<script src="./branches.js?v=8"></script>
+<script src="./branch-graph.js?v=6"></script>
 <script src="./devices.js?v=4"></script>
-<script src="./network.js?v=cloud37-seek"></script>
+<script src="./network.js?v=cloud40-subagent-tip"></script>
 <script src="./models.js?v=13-arrival"></script>
 </body>
 </html>

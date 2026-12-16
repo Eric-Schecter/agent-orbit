@@ -92,3 +92,89 @@ for(const [w,h] of [[365,415],[441,540],[1040,655]]){
 }
 
 assert.equal(api.modelCaption(summary([a,missing,b])),'GPT-6.2 Astra')
+
+// Activity marks use only the sender's visible tool calls. Nested work,
+// incoming delegation and a future call must never suggest a role.
+const tree=new Map(['main','helper','nested'].map((id,i)=>[id,{
+ id,family:'Codex',parentId:['','main','helper'][i],hub,role:i?'opaque-id':''
+}]))
+api.linkSessions(tree)
+const events=[
+ [1,'main','spawn','helper','tool',[],'Collaboration'],
+ [2,'helper','message','main','tool',[],'Collaboration'],
+ [3,'helper','tool','','tool',[],'Search'],
+ [4,'nested','tool','','tool',[],'Verify'],
+ [5,'nested','tool','','tool',[],'Verify'],
+ [6,'helper','tool','','tool',[],'Edit'],
+ [7,'helper','tool','','tool',[],'Edit']
+]
+function markAt(id,limit){
+ const n=tree.get(id)
+ n.lastKind=events.slice(0,limit).findLast(row=>row[1]===id)?.[2]
+ n.usage=api.branchMetrics(tree,events,limit).get(id)
+ return n.mark=api.subagentMark(n)
+}
+assert.equal(markAt('main',7),null)
+assert.equal(api.subagentSummary(tree.get('main')),'')
+const summaryAt=limit=>{
+ markAt('helper',limit)
+ return api.subagentSummary(tree.get('helper'))
+}
+assert.match(summaryAt(1),/^Type  Unknown\nPurpose  No activity/)
+assert.match(summaryAt(2),/^Type  Messenger · Inferred\nPurpose  Exchanges messages/)
+assert.match(summaryAt(5),/^Type  Search assistant · Inferred\nPurpose  Finds files or matching text\.\n$/)
+assert.match(summaryAt(7),/^Type  Editor · Inferred\nPurpose  Changes files and finds files or matching text\./)
+assert.doesNotMatch(summaryAt(3),/opaque-id|Verifier|Editor|Changes|checks/)
+assert.equal(markAt('helper',1),'Agent')
+assert.equal(markAt('helper',2),'Collaboration')
+assert.equal(markAt('helper',5),'Search')
+assert.equal(markAt('nested',5),'Verify')
+assert.equal(markAt('helper',6),'Edit') // same tie-break as the ranked title
+assert.equal(markAt('helper',7),'Edit')
+assert.equal(markAt('helper',3),'Search')
+const helper=tree.get('helper')
+const paths=[],dots=[]
+api.Path2D=class {constructor(path){this.path=path}}
+const brush={...paint,stroke(path){if(path)paths.push(path)},arc(...args){dots.push(args)}}
+Object.assign(helper,{x:0,y:0,r:3,opacity:1,measure:{value:42}})
+state.zoom=1
+api.drawMeasure(brush,helper,null,'events')
+assert.equal(paths.length,1)
+assert.equal(dots.length,0)
+assert.match(paths[0].path,/A6 6/) // small search symbol
+api.magnifyActivity(brush,helper)
+assert.equal(paths.length,2)
+assert.notEqual(paths[0],paths[1])
+assert.equal(helper.r,3)
+state.zoom=3
+api.drawMeasure(brush,helper,null,'events')
+assert.equal(paths[2],paths[1]) // hover and zoom reuse the full path
+helper.r=10
+text.length=0
+api.drawMeasure(brush,helper,null,'events')
+assert.deepEqual(text,['42'])
+assert.equal(paths[3],paths[1])
+
+// No category may collapse to a common dot in an unzoomed dense orbit.
+state.zoom=1
+const keys=vm.runInNewContext('Object.keys(activityShapes)',api)
+for(const key of keys){
+ const own={events:1,tools:1,purposes:new Map([[key,1]])}
+ const description=api.subagentSummary({mark:key,usage:{own}})
+ assert.match(description,/^Type  .+\nPurpose  .+\.\n$/)
+ assert.equal(description.includes('Inferred'),!['Other','Agent'].includes(key))
+}
+const delegated={mark:'Agent',lastKind:'spawn',usage:{own:{events:1,tools:0,purposes:new Map()}}}
+assert.match(api.subagentSummary(delegated),/Delegator · Inferred/)
+const hidden={mark:'Other',role:'private-alias',usage:{own:{events:1,tools:1,purposes:new Map([['raw-tool',1]])}}}
+assert.doesNotMatch(api.subagentSummary(hidden),/raw-tool|private-alias|Inferred/)
+const partialTools={events:5,tools:5,purposes:new Map([['Other',3],['Edit',2]])}
+assert.match(api.subagentSummary({mark:'Other',usage:{own:partialTools}}),/^Type  Unknown\nPurpose  Changes files\. Other activity is unclassified\./)
+paths.length=dots.length=0
+for(const key of keys)api.paintActivity(brush,key,0,0,4.5)
+assert.equal(dots.length,0)
+assert.equal(paths.length,keys.length)
+assert(paths.every(p=>p.path.startsWith('M')))
+assert.equal(new Set(paths.map(p=>p.path)).size,keys.length)
+api.paintActivity(brush,keys[0],0,0,5.5)
+assert.equal(paths.at(-1),paths[0])
