@@ -1,5 +1,6 @@
 import {restoreModels} from './model-ids.mjs?v=3'
-import {subscribePublic} from './public-feed.mjs?v=4'
+import {restoreReturns} from './return-times.mjs?v=1'
+import {subscribePublic} from './public-feed.mjs?v=5'
 import {guestCache} from './guest-cache.mjs?v=1'
 
 // The viewer is read-only. Only the local collector writes to Firestore.
@@ -27,6 +28,7 @@ function decodeBatchData(data,owner){
  if(![s.role,s.parent].every(v=>v===''||validId(v)))return null
  if(!Array.isArray(s.rows)||!s.rows.length||s.rows.length>100||!s.rows.every(r=>validRow(r,s.id)&&r[0]>=data.fromMs&&r[0]<=data.toMs))return null
  restoreModels(s)
+ restoreReturns(s)
  const session={family:s.family,id:s.id,role:s.role,parent:s.parent,project:s.project,rows:s.rows}
  // Legacy public pages may still carry device tags. Only the authorized
  // private subscription opts in to decoding device metadata.
@@ -133,8 +135,8 @@ async function connect(config,ownerMode){
  const sdk=name=>import(sdkBase+'firebase-'+name+'.js')
  const [appApi,api,authApi]=await Promise.all([sdk('app'),sdk('firestore'),ownerMode&&sdk('auth')])
  const app=appApi.initializeApp(config)
- // Refill older hours once so existing guest caches pick up the new source's history.
- const client={api,guestFeed:(...args)=>subscribePublic(...args,guestCache(config.projectId+'-ag2'))}
+ // Refill older hours once to pick up backfilled return evidence.
+ const client={api,guestFeed:(...args)=>subscribePublic(...args,guestCache(config.projectId+'-ag4'))}
  if(!ownerMode)return {...client,db:api.getFirestore(app)}
  const auth=authApi.initializeAuth(app,{
   persistence:authApi.browserSessionPersistence,

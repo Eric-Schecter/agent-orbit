@@ -122,7 +122,7 @@ function branchSummary(roots,metric){
   let total=0,lead=0,samples=0,input=0,cached=0
   for(const n of roots){
    total+=metricValue(n.usage.total,field)??0
-   lead+=metricValue(n.usage.own,field)??0
+   if(!n.outsideParent||branchView.id)lead+=metricValue(n.usage.own,field)??0
    samples+=n.usage.total.samples
    input+=n.usage.total.input??0
    cached+=n.usage.total.cached??0
@@ -131,8 +131,7 @@ function branchSummary(roots,metric){
   const row=el('div',host,'','branchMeasure')
   const title=el('span',row,label+'  ')
   el('b',title,unavailable?'—':field==='tools'?exactNumber(total):usageText(total))
-  const share=total?Math.round(100*(total-lead)/total):0
-  el('small',row,total?share+'% by subagents':unavailable?'No usage data':'')
+  el('small',row,total?shareLabel({value:total,share:(total-lead)/total}):unavailable?'No usage data':'')
   const track=splitMeter(host,lead,total-lead,total)
   row.title=track.title=unavailable?'No usage records':label+'  '+exactNumber(total)+
    '\nLead sessions  '+exactNumber(lead)+'\nSubagents  '+exactNumber(total-lead)+
@@ -203,7 +202,7 @@ function renderBranches(byId){
   const heading=purposeHeading(s),label=labelFor(v)
   const count=usage.members-1
   const identity=name(n.id)
-  const summary=focused?(n.id===branchView.id?'Lead session':'Subagent'):count?count+(count===1?' subagent':' subagents'):n.depth?'Solo':'Unknown parent'
+  const summary=focused?(n.id===branchView.id?'Lead session':'Subagent'):count?count+(count===1?' subagent':' subagents'):n.outsideParent?'Subagent':n.depth?'Solo':'Unknown parent'
   const model=focused?modelCaption(n):''
   const subtitle=identity+'  ·  '+summary+(model?' · '+model:'')
   const tip=subagentSummary(n)+identity+(focused?modelDetails(n):'')+'\n'+exactNumber(s.events)+(s.events===1?' event':' events')+' · '+exactNumber(s.tools)+(s.tools===1?' tool call':' tool calls')+'\n'+

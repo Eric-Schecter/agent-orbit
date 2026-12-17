@@ -90,6 +90,18 @@ function orbit(sessions,w=1000,h=540){
  }
  return {graph,hub}
 }
+const ag=(id,parent='')=>session(id,parent,'','Antigravity')
+const native=orbit([ag('kid','parent'),ag('parent'),ag('grandchild','kid'),ag('missing','hidden'),ag('legacy')])
+assert.deepEqual(Array.from(native.hub.orbits,o=>o.depth),[1,2,3,0])
+for(const [id,level] of [['parent',1],['kid',2],['grandchild',3],['missing',0],['legacy',0]]){
+ assert.equal(native.graph.get(id).depth,level)
+}
+assert.equal(native.graph.get('missing').reason,'Parent outside view')
+native.graph.delete('kid')
+linkSessions(native.graph)
+assert.equal(native.graph.get('parent').depth,0)
+assert.equal(native.graph.get('grandchild').depth,0)
+
 const tree=orbit([main,a,b,sub,orphan])
 assert.deepEqual(Array.from(tree.hub.orbits,o=>o.depth),[1,2,3,0])
 for(const n of tree.hub.sessions){

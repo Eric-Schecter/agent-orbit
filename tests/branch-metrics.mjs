@@ -138,4 +138,21 @@ graphMeasures(byId,'tokens')
 assert.deepEqual({...rootNode.measure},{value:80,delegated:80,share:1})
 assert.deepEqual({...model.measure},{value:80,delegated:80,share:1})
 assert.equal(other.measure.value,null)
+// The activity filter honours native metadata and unambiguous spawns only.
+const family={
+ a:['Codex','','','','Mac'],b:['Codex','','','','Mac'],c:['Codex','','a','','Mac'],
+ d:['Codex','','','','Mac'],other:['Codex','','a','','Win'],orphan:['Codex','','missing','','Mac'],
+ loop:['Codex','','loop','','Mac'],alias:['Codex','','','role','Mac']
+}
+const traffic=[
+ [0,'a','tool',''],[1,'b','spawn','c'],[2,'d','tool',''],[3,'a','spawn','d'],
+ [4,'orphan','reply',''],[5,'loop','tool',''],[6,'alias','tool',''],[7,'other','tool',''],
+ [8,'b','spawn','d']
+]
+const parents=t=>api.subagentParents(traffic,family,t)
+assert.equal(parents(2).has('d'),false)
+assert.equal(parents(3).get('d').since,3)
+assert.equal(parents(7).get('c').id,'a')
+assert.equal(parents(7).get('orphan').id,'missing')
+assert.deepEqual([...parents(8).keys()].sort(),['c','orphan'])
 assert.equal(byId.get('leaf').strength,0)

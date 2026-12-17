@@ -11,7 +11,11 @@ assert.equal(api.graphMetric('last'),'events')
 assert.equal(api.graphMetric('uncached'),'uncached')
 assert.equal(api.graphValue({value:null}),'—')
 assert.equal(api.graphValue({value:0}),'0')
-assert.equal(api.shareLabel({value:20,share:.35}),'35% by subagents')
+for(const [share,label] of [
+ [0,'0'],[.000001,'<0.01'],[.0001,'0.01'],[.003456,'0.35'],[.35,'35'],[.999999,'>99.99'],[1,'100']
+])assert.equal(api.shareLabel({value:20,share}),label+'% by subagents')
+assert.equal(api.shareLabel({value:null,share:null}),'No usage data')
+assert.equal(api.shareLabel({value:0,share:null}),'No activity')
 const arcs=[],text=[]
 const paint={
  save(){},restore(){},beginPath(){},stroke(){},lineTo(){},moveTo(){},roundRect(){},fill(){},
@@ -23,7 +27,7 @@ const lead={hub,lead:true,rank:1,rankPurpose:'Scripts · Edit',rankValue:'6K',x:
  usage:{members:5,own:{purposes:new Map([['Scripts',4],['Edit',3]])}},
  measure:{value:6000,share:0},branchMeasure:hub.measure}
 api.drawMeasure(paint,lead,null,'tokens',s=>text.push(s))
-assert.deepEqual(text,['9K','Tokens','Branch · 5 sessions','25% by subagents'])
+assert.deepEqual(text,['9K','Tokens','Branch','5 sessions'])
 assert.equal(arcs.length,1)
 assert.equal(arcs[0][4]-arcs[0][3],Math.PI/2)
 text.length=0
@@ -50,10 +54,46 @@ assert.equal(api.modelCaption(partial),'Last known · GPT-6.2 Astra')
 assert.equal(partial.lastModelAt,30)
 assert.deepEqual(Object.fromEntries(partial.modelCounts),{'GPT-6.2 Sol':1,'GPT-6.2 Astra':1,Auto:1})
 assert.equal(missing[10],undefined)
+// Keep model data for details without adding a third line to the graph.
+const namedHub={...hub,sessions:[lead],...summary([a,missing])}
+const namedLead={...lead,hub:namedHub,...summary([b])}
+const focusedGroup={...namedLead,measure:lead.branchMeasure,usage:{members:5,total:lead.usage.own}}
+const outsideChild={...namedLead,lead:false,outsideParent:true,depth:0}
+outsideChild.mark=api.subagentMark(outsideChild)
+assert.equal(outsideChild.mark,'Scripts')
+for(const [focus,expected] of [
+ [null,['9K','Tokens','Codex','1 session']],
+ [namedLead,['6K','Tokens','#1 · Scripts · Edit','Lead session']],
+ [outsideChild,['6K','Tokens','#1 · Scripts · Edit','Subagent']],
+ [focusedGroup,['9K','Tokens','#1 · Scripts · Edit','5 sessions']]
+]){
+ text.length=0
+ const offsets=[]
+ api.drawMeasure(paint,namedHub,focus,'tokens',(s,x,y)=>{
+  text.push(s)
+  offsets.push(y-hub.y-hub.r)
+ })
+ assert.deepEqual(text,expected)
+ assert.deepEqual(offsets,[20,37])
+}
+// A child promoted to the center of a filtered branch keeps the branch readout.
 text.length=0
-api.drawMeasure(paint,{...hub,...summary([a,missing])},null,'tokens',s=>text.push(s))
-assert(text.includes('Last known · GPT-6.2 Sol'))
-assert(!text.some(s=>s.includes('Astra')))
+api.drawMeasure(paint,{...outsideChild,lead:true},null,'tokens',s=>text.push(s))
+assert.deepEqual(text,['9K','Tokens','Branch','5 sessions'])
+// A zero share still shows the session count. A target with no known session stays explicit.
+for(const [node,sub] of [
+ [{...namedHub,measure:{value:50,share:0}},'1 session'],
+ [{...hub,measure:{value:null,share:null}},'Delegation target']
+]){
+ const labels=[]
+ api.drawMeasure(paint,node,null,'tokens',s=>labels.push(s))
+ assert.deepEqual(labels,['Codex',sub])
+}
+// Keep the full agent name in its own row in narrow side-by-side tiles.
+const compactLabels=[]
+api.drawMeasure(paint,{...namedHub,id:'CodeBuddy',labelWidth:89},null,'tokens',
+ (s,x,y,col,font,width)=>compactLabels.push([s,width]))
+assert.deepEqual(compactLabels,[['CodeBuddy',89],['1 session',89]])
 
 // A crowded hierarchy should keep callouts outside nodes and reserved UI
 // space. Hovering another row should never move a callout that is still shown.

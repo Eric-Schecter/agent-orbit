@@ -7,7 +7,9 @@ function graphValue(measure,field){
 function shareLabel(m){
  if(m.value==null)return 'No usage data'
  if(!m.value)return 'No activity'
- return Math.round(100*m.share)+'% by subagents'
+ const rounded=Math.round(10000*m.share)/100
+ const percent=m.share>0&&m.share<.0001?'<0.01':m.share<1&&rounded===100?'>99.99':rounded
+ return percent+'% by subagents'
 }
 function measureTip(m,field){
  return rankLabels[graphMetric(field)]+'  '+exactNumber(m.value)
@@ -56,7 +58,7 @@ const compactShapes={
 }
 const activityPaths=new Map()
 function subagentMark(n){
- if(!n.parent)return null
+ if(!n.parent&&!n.outsideParent)return null
  const own=n.usage.own
  const top=topPurposes(own)
  if(!top.length){
@@ -111,7 +113,7 @@ function drawMeasure(c,n,focus,field,label){
  const target=center&&focus?.hub===(n.hub||n)?focus:null
  const m=target?target.measure:n.lead?n.branchMeasure:n.measure
  measureArc(c,n,m,center)
- if(n.mark){
+ if(n.mark&&!center){
   const roomy=r*state.zoom>=21
   paintActivity(c,n.mark,x,y-(roomy?r*.25:0),roomy?r*.65:r)
   if(roomy){
@@ -135,20 +137,18 @@ function drawMeasure(c,n,focus,field,label){
   }
  }
  if(!center)return
- let heading=n.lead?'Branch · '+n.usage.members+(n.usage.members===1?' session':' sessions'):
-  n.id+' · '+n.sessions.length+(n.sessions.length===1?' session':' sessions')
- let sub=shareLabel(m)
- if(n.model&&!n.sessions.length){heading=n.id;sub='CLI target'}
+ const width=n.labelWidth??124
+ const group=target&&target.measure===target.branchMeasure&&target.usage.members>1
+ const count=group?target.usage.members:n.lead?n.usage.members:n.sessions.length
+ let heading=n.lead?'Branch':n.id
+ let sub=count?count+(count===1?' session':' sessions'):'Delegation target'
  if(target){
-  const group=target.measure===target.branchMeasure&&target.usage.members>1
   const stats=group?target.usage.total:target.usage.own
   heading=(target.rank?'#'+target.rank+' · ':'')+purposeHeading(stats)
-  if(!group)sub=target.lead?'Lead session':target.parent?'Subagent':target.depth?'Solo session':'Unknown parent'
+  if(!group)sub=target.lead?'Lead session':(target.parent||target.outsideParent)?'Subagent':target.depth?'Solo session':'Unknown parent'
  }
- label(heading,x,y+r+20,n.col,'600 13px',124)
- const model=modelCaption(target||n)
- if(model)label(model,x,y+r+37,'#b5d7ef','500 11px',124)
- label(sub,x,y+r+(model?54:37),m.share?'#71e5d2':'#afc3db','11px',118)
+ label(heading,x,y+r+20,n.col,'600 13px',width)
+ label(sub,x,y+r+37,'#afc3db','11px',Math.min(width,118))
 }
 
 // Work in screen pixels so labels remain legible at every zoom. Try short
@@ -199,7 +199,7 @@ function drawRanks(c,nodes,branch,hits,w,h,legendHeight){
   const x=n.x*z+ox,y=n.y*z+oy,r=n.r*z
   circles.push({x,y,r})
   for(const obj of n.satellites||[])circles.push({x:obj.x*z+ox,y:obj.y*z+oy,r:obj.r*z})
-  if(n.model||n.lead)placed.push({x,y:y+r+33*z,dx:66*z,dy:30*z})
+  if(n.model||n.lead)placed.push({x,y:y+r+25*z,dx:((n.labelWidth??124)/2+4)*z,dy:22*z})
  }
  c.save()
  c.translate(-ox/z,-oy/z);c.scale(1/z,1/z)

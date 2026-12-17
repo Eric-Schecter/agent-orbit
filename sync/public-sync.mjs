@@ -89,7 +89,7 @@ export function publicSync({dir,secret,commit,retire,includeModels=false}){
   }
   return expired.length
  }
- async function flush(at){
+ async function flushCurrent(at){
   const now=at??Date.now()
   const touched=new Set()
   if(!sent){
@@ -150,12 +150,19 @@ export function publicSync({dir,secret,commit,retire,includeModels=false}){
    hours.clear();sources.clear();revisit.clear()
    throw error
   }
-  let removed=await cleanup(sent,file,commit,now)
-  if(retire){
-   previous??=await manifest(oldFile)
-   removed+=await cleanup(previous,oldFile,retire,now)
-  }
-  return {writes,removed}
+  return {writes,removed:await cleanup(sent,file,commit,now)}
  }
- return {changed,flush}
+ // Watchers retry the retired collection independently. A rejection there
+ // cannot put current live pages and their return updates into backoff.
+ async function cleanupLegacy(at=Date.now()){
+  if(!retire)return {removed:0}
+  previous??=await manifest(oldFile)
+  return {removed:await cleanup(previous,oldFile,retire,at)}
+ }
+ async function flush(at){
+  const current=await flushCurrent(at)
+  current.removed+=(await cleanupLegacy(at)).removed
+  return current
+ }
+ return {changed,flush,flushCurrent,cleanupLegacy}
 }

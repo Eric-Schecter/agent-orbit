@@ -101,7 +101,7 @@ async function mountSources(onLogs){
  function start(f){
   if(!folders.has(f.id))return
   f.worker?.terminate()
-  const worker=f.worker=new Worker('./codex-worker.js?v=local6')
+  const worker=f.worker=new Worker('./codex-worker.js?v=local7-returns')
   f.resume.hidden=true
   f.busy=true
   f.status.textContent='Reading folder…'

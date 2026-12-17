@@ -36,6 +36,12 @@ function sessionTargets(sessions){
 // Only the visible prefix of spawn events can fill gaps in parent metadata.
 // Depth zero preserves uncertainty when the beginning of a chain is missing.
 function linkSessions(byId){
+ // Older Antigravity collectors omitted all parents. Only promote a root
+ // when a visible native child actually names it in the conversation index.
+ const nativeParents=new Set()
+ for(const n of byId.values()){
+  if(n.family==='Antigravity'&&n.parentId)nativeParents.add(n.parentId)
+ }
  for(const n of byId.values()){
   const candidates=n.spawnedBy
   const id=n.parentId||(candidates?.size===1?candidates.values().next().value:'')
@@ -46,7 +52,7 @@ function linkSessions(byId){
   if(n.parent)n.depth=null
   else if(id)n.reason='Parent outside view'
   else if(candidates?.size>1)n.reason='Multiple possible parents'
-  else if(n.family==='Codex'&&!n.role)n.depth=1
+  else if(!n.role&&(n.family==='Codex'||(n.family==='Antigravity'&&nativeParents.has(n.id))))n.depth=1
   else n.reason='No parent information'
  }
  for(const start of byId.values()){

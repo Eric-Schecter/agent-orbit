@@ -77,10 +77,8 @@ function branchMetrics(byId,rows,cursor){
  return result
 }
 
-// Re-evaluate membership when logs change, including newly spawned sessions.
-// Only outbound rows are part of the branch totals. A message to a peer
-// doesn't import that peer's other activity.
-function branchMembers(id,rows,agents){
+// Resolve the same forest for the activity filter and branch inspection.
+function sessionForest(rows,agents,until=Infinity){
  const nodes=new Map()
  function get(key){
   if(!nodes.has(key)){
@@ -89,11 +87,37 @@ function branchMembers(id,rows,agents){
   }
   return nodes.get(key)
  }
- for(const [,from,kind,to] of rows){
+ for(const [time,from,kind,to] of rows){
+  if(time>until)break
   get(from)
-  if(to&&kind==='spawn')get(to).spawnedBy.add(from)
+  if(to&&kind==='spawn'){
+   const child=get(to)
+   child.spawnedBy.add(from)
+   child.spawnTime??=time
+  }
  }
  linkSessions(nodes)
+ return nodes
+}
+
+// A native parent ID holds for the session, even if its parent is outside
+// the time window. A spawn alone is evidence only from that event onward.
+function subagentParents(rows,agents,until){
+ const nodes=sessionForest(rows,agents,until),parents=new Map()
+ for(const n of nodes.values()){
+  const id=n.parent?.id||(!nodes.has(n.parentId)&&n.parentId)
+  if(!id||id.startsWith('cli:')||n.id.startsWith('cli:'))continue
+  const parent=agents[id]
+  if(parent&&(parent[0]!==n.family||parent[4]!==agents[n.id][4]))continue
+  parents.set(n.id,{id,since:n.parentId?-Infinity:n.spawnTime})
+ }
+ return parents
+}
+
+// Only outbound rows are part of the branch totals. A message to a peer
+// doesn't import that peer's other activity.
+function branchMembers(id,rows,agents){
+ const nodes=sessionForest(rows,agents)
  const found=new Set([id])
  for(const key of found)for(const child of nodes.get(key)?.children||[])found.add(child.id)
  return found
@@ -121,15 +145,23 @@ function graphMeasures(byId,field,focusedId=''){
   const own=metricValue(n.usage.own,field),total=metricValue(n.usage.total,field)
   n.branchMeasure=measure(total,total==null?null:Math.max(0,total-(own??0)))
   n.measure=focusedId||n.parent?measure(own,0):n.branchMeasure
-  if(!hubs.has(n.hub))hubs.set(n.hub,{value:null,delegated:0,max:0})
+  if(!hubs.has(n.hub))hubs.set(n.hub,{value:null,delegated:0,max:0,children:0,tokens:null})
   const hub=hubs.get(n.hub)
-  if(own!=null){
-   hub.value=(hub.value??0)+own
-   if(n.parent)hub.delegated+=own
+  if(own!=null)hub.value=(hub.value??0)+own
+  // Own usage has already been de-duplicated across the visible timeline.
+  // Adding subtree totals here would charge nested requests to every ancestor.
+  if(n.parent||n.outsideParent){
+   hub.children++
+   hub.delegated+=own??0
+   const tokens=n.usage.own.tokens
+   if(tokens!=null)hub.tokens=(hub.tokens??0)+tokens
   }
   hub.max=Math.max(hub.max,n.measure.value??0)
  }
- for(const [hub,{value,delegated}] of hubs)hub.measure=measure(value,value==null?null:delegated)
+ for(const [hub,{value,delegated,children,tokens}] of hubs){
+  hub.measure=measure(value,value==null?null:delegated)
+  hub.subagents={count:children,tokens}
+ }
  for(const n of byId.values()){
   const max=hubs.get(n.hub).max
   n.strength=max?Math.sqrt((n.measure.value??0)/max):0

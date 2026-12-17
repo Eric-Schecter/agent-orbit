@@ -26,7 +26,7 @@ function option(parent,value,text){
 }
 function color(id){return palette[agents[id]?.[0]]||'#a1bad4'}
 function name(id){
- if(id.startsWith('cli:'))return agents[id][0]+' · CLI target'
+ if(id.startsWith('cli:'))return agents[id][0]+' · Delegation target'
  const [family,,,role]=agents[id]
  const shortId=family==='Gemini'?id.split('@')[0].slice(-8):id.split('@')[0].slice(0,8)
  return family+' · '+(role||shortId)
@@ -57,13 +57,25 @@ const device=document.createElement('select')
 device.id='device';device.setAttribute('aria-label','Device')
 device.hidden=true
 $('filter').replaceChildren();option($('filter'),'','All events')
+option($('filter'),'returns','Returns')
 option($('filter'),'scripts','Script details')
 for(const [k,v] of Object.entries(kinds))option($('filter'),k,v)
 const depthColors=['#a4b2c4','#77bdff','#52dfca','#c3a3ff']
+function sessionLevels(nodes){
+ const counts=[0,0,0,0]
+ for(const n of nodes){
+  if(n.model)continue
+  // A direct parent proves membership even if its own depth is unknown.
+  if(n.parent||n.outsideParent){
+   counts[2]++
+   if(n.depth>=3)counts[3]++
+  }else counts[n.depth===1?1:0]++
+ }
+ return counts
+}
 function sessionLegend(nodes){
  const key=$('legend')
- const counts=[0,0,0,0]
- for(const n of nodes)if(!n.model)counts[Math.min(3,n.depth)]++
+ const counts=sessionLevels(nodes)
  const families=state.agent?[...new Set(nodes.map(n=>n.family))]:null
  const field=graphMetric($('branchMetric').value)
  const marked=nodes.some(n=>n.mark)
@@ -74,9 +86,9 @@ function sessionLegend(nodes){
  if(!state.agent){
   for(const i of [1,2,3,0]){
    if(!counts[i])continue
-   const part=el('span',key,['Unknown','Top level','Subagents','Nested'][i],i?'level':'level unknown')
+   const part=el('span',key,['Unknown','Top level','Subagents','incl. nested'][i],i?'level':'level unknown')
    part.style.setProperty('--tone',depthColors[i])
-   part.prepend(el('i',part,['?','1','2','3+'][i]))
+   part.prepend(el('i',part,['?','1','2+','3+'][i]))
    el('b',part,counts[i].toLocaleString('en-US'))
   }
   el('span',key,'Size = '+rankLabels[field].toLowerCase(),'encoding')
@@ -347,8 +359,12 @@ function purposeGraph(){
   if(!buckets.has(purpose))buckets.set(purpose,{purpose,count:0,known:0,objects:new Map(),edges:new Map()})
   const node=buckets.get(purpose)
   node.count++
-  if(!node.edges.has(family))node.edges.set(family,{source,count:0,pulses:[]})
-  const edge=node.edges.get(family)
+  // One family can do the same work for recorded and inferred recipients.
+  // Keep separate curves so either one can pulse without relabeling the other.
+  const inferred=activityScope==='cross'&&!!visibleLink(rows[i])?.inferred
+  const edgeKey=inferred?family+'?':family
+  if(!node.edges.has(edgeKey))node.edges.set(edgeKey,{source,inferred,count:0,pulses:[]})
+  const edge=node.edges.get(edgeKey)
   edge.count++
   if(active)edge.pulses.push({t,k,action:rows[i][7]||toolName(v),hasTarget:Boolean(objects.length)})
   const targets=objects
@@ -360,15 +376,25 @@ function purposeGraph(){
    if(active)target.pulses.push({t,k,action:target.action})
   }
  }
+ if(!chosen)for(const {link,from,to,kind,active} of returnPaths()){
+  const source=modelFor(from),target=modelFor(to)
+  const key=source.family+'>'+target.family+'|'+kind
+  if(!direct.has(key))direct.set(key,{source,target,k:kind,pulses:[],back:true})
+  if(active){
+   const {at,label,direction}=returnDetails(link,agents)
+   direct.get(key).pulses.push({t:at,link,text:label+' · '+clock(at)+'\n'+direction})
+  }
+ }
  const w=graph.clientWidth,h=graph.clientHeight
  const models=[...sources.values()].sort((a,b)=>a.family.localeCompare(b.family))
  const purposes=purposeColumns(buckets.values())
  const compact=w<680
  const cy=h*.51
+ const pitch=Math.min(99,(h-120)/Math.max(1,models.length-1))
  models.forEach((m,i)=>{
   m.x=chosen?w*.115:w*.5
-  m.y=cy+(i-(models.length-1)/2)*Math.min(99,(h-110)/models.length)
-  m.r=Math.max(11,Math.min(compact?22:33,12+1.6*Math.log2(m.count+1),(h-100)/models.length*.31))
+  m.y=cy+(i-(models.length-1)/2)*Math.max(12,pitch)
+  m.r=Math.max(11,Math.min(compact?22:33,12+1.6*Math.log2(m.count+1),(pitch-38)/2))
  })
  purposes.forEach(n=>{
   const amount=n.columnSize,step=n.position
@@ -416,30 +442,33 @@ function purposeGraph(){
  }
  $('detail').hidden=!chosen
  $('detail').textContent='All purposes'
+ $('detail').classList.toggle('overview',false)
  $('detail').onclick=()=>changePurpose('')
 }
 function paintPurpose(c,w,h,circle,label){
  if(!network)return
  const {models,purposes,visible,current}=network
  const duration=pulseDuration()
- function line(a,b,col,count,pulses,leg){
+ function line(a,b,col,count,pulses,leg,inferred=false){
   const latest=pulses.at(-1)
   col=flowColors[latest?.k]||col
   const active=pulses.some(p=>pulseAge(p.t)<duration)
-  const focus=hovered&&(hovered.id===a.family||hovered.purpose===b.purpose&&b.purpose)
+  const focus=hovered&&(a.family&&hovered.id===a.family||b.purpose&&hovered.purpose===b.purpose)
   if(leg)b.wire=(ctx,end)=>objectRoute(ctx,a,end,col,false,false)
-  const path=leg?objectRoute(c,a,b,col,active,focus):route(c,a,b,col,active,focus,models.length>2&&!chosen,(b.x>a.x?1:-1)*.64)
+  const bend=(b.x>a.x?1:-1)*(inferred&&b.edges.has(a.family)?-.64:.64)
+  const stroke=activityScope==='cross'?'#77dfc6':col
+  const path=leg?objectRoute(c,a,b,col,active,focus):route(c,a,b,stroke,active,focus,models.length>2&&!chosen,bend,inferred)
   for(const p of pulses){
    const f=pulseAge(p.t)/duration
    const split=leg||p.hasTarget&&(chosen?visible.length>0:b.preview?.length>0)
    const u=split?(leg?(f-.45)/.55:f/.45):f
    if(u>=0&&u<1&&p===pulses.at(-1))activity(c,leg?b:a,col,u)
-   if(!leg&&p===latest&&flowNames[p.k]&&u>=0&&u<1)flowMark(c,path,p.k,col)
+   if(!leg&&p===latest&&flowNames[p.k]&&u>=0&&u<1)markArrow(c,path,a,b,p.k,col,true,inferred)
    comet(c,circle,path,u,flowColors[p.k]||col,p.action+' · '+clock(p.t),b,duration*(split?(leg?.55:.45):1))
   }
  }
  for(const n of purposes)for(const edge of n.edges.values())
-  line(edge.source,n,intentColors[n.purpose],edge.count,edge.pulses,false)
+  line(edge.source,n,intentColors[n.purpose],edge.count,edge.pulses,false,edge.inferred)
  for(const obj of visible)line(current,obj,intentColors[chosen],obj.count,obj.pulses,true)
  function disc(n,col){
   const {x,y,r}=n
@@ -452,25 +481,29 @@ function paintPurpose(c,w,h,circle,label){
   c.fillStyle='#f4faff';c.textAlign='center';c.fillText(n.count,x,y+r*.2,r*1.7)
  }
  // Opposite directions run on opposite sides of the model column.
- for(const {source:a,target:b,k,pulses} of network.direct.values()){
-  const focus=hovered?.id===a.family||hovered?.id===b.family
-  const active=pulses.some(p=>pulseAge(p.t)<duration)
-  const col=flowColors[k]||'#70bcff',side=b.y>a.y?1:-1
-  const lane=side*Math.min(w*.155,90+Math.abs(b.y-a.y)*.18)
+ for(const {source:a,target:b,k,pulses,back} of network.direct.values()){
+  const focus=hovered?.id===a.family||hovered?.id===b.family||arrowFocused(a,b,k)
+  const age=p=>back?returnAge(p.link):pulseAge(p.t)
+  const active=pulses.some(p=>age(p)<duration)
+  const col=activityScope==='cross'&&!back?'#77dfc6':flowColors[k]||'#70bcff',side=b.y>a.y?1:-1
+  const spread=k==='returnError'?1.48:k==='inferredReturn'?1.86:back?1.16:1
+  const lane=side*Math.min(w*.155,90+Math.abs(b.y-a.y)*.18)*spread
   const x0=a.x+side*a.r,x1=b.x+side*b.r
   const path=t=>{
    const v=1-t
    return [v**3*x0+3*v*v*t*(a.x+lane)+3*v*t*t*(b.x+lane)+t**3*x1,a.y+(b.y-a.y)*t*t*(3-2*t)]
   }
-  c.save();c.globalAlpha=active?.8:focus?.55:.26;c.strokeStyle=col;c.lineWidth=active?1.8:1
+  c.save();c.globalAlpha=active?.8:focus?.55:back?.42:.26;c.strokeStyle=col;c.lineWidth=active?1.8:1
+  if(k==='inferredReturn')c.setLineDash([5,4])
   c.beginPath();c.moveTo(x0,a.y);c.bezierCurveTo(a.x+lane,a.y,b.x+lane,b.y,x1,b.y);c.stroke();c.restore()
-  if(active||focus||k==='dispatch'||activityScope)flowMark(c,path,k,col,active)
+  if(active||focus||k==='dispatch'||activityScope||back)markArrow(c,path,a,b,k,col,active)
   for(const p of pulses){
-   const f=pulseAge(p.t)/duration
+   const f=age(p)/duration
    if(f<.24)activity(c,a,col,f)
    comet(c,circle,path,f,col,p.text,b,duration)
   }
  }
+ highlightArrow(c)
  for(const m of models){
   for(const p of m.local){
    const f=pulseAge(p.t)/duration,col=flowColors[p.k]||'#70bcff'
@@ -481,14 +514,12 @@ function paintPurpose(c,w,h,circle,label){
   }
   c.globalAlpha=m.opacity
   disc(m,palette[m.family])
-  const caption=modelCaption(m)
   const maxWidth=Math.min(w*(chosen?.215:.32),162)
-  label(m.family,m.x,m.y+m.r+17,palette[m.family],'600 12px',maxWidth)
-  if(caption)label(caption,m.x,m.y+m.r+33,'#b5d7ef','500 11px',maxWidth)
-  const text=!m.sessions.size?m.family+' · CLI target · Session unknown'+statsFor(m.family):m.family+' · '+m.sessions.size+(m.sessions.size===1?' session':' sessions')+modelDetails(m)+statsFor(m.family)+'\nClick to expand sessions'
+  label(m.family,m.x,m.y+m.r+14,palette[m.family],'600 12px',maxWidth)
+  const text=!m.sessions.size?m.family+' · Delegation target · Session unknown'+statsFor(m.family):m.family+' · '+m.sessions.size+(m.sessions.size===1?' session':' sessions')+modelDetails(m)+statsFor(m.family)+'\nClick to expand sessions'
   if(hovered?.id===m.family&&!tip.hidden&&tip.textContent!==text)tip.textContent=text
-  const offset=caption?15:7
-  hits.push({x:m.x,y:m.y+offset,w:Math.max(m.r+9,Math.min(c.measureText(caption).width,maxWidth)/2),h:m.r+offset+8,model:true,id:m.family,text})
+  const labelWidth=Math.min(c.measureText(m.family).width,maxWidth)
+  hits.push({x:m.x,y:m.y+7,w:Math.max(m.r+9,labelWidth/2+4),h:m.r+15,node:m,model:true,id:m.family,text})
  }
  c.globalAlpha=1
  for(const n of purposes){
@@ -497,14 +528,14 @@ function paintPurpose(c,w,h,circle,label){
   disc(n,col)
   if(chosen){
    label(n.purpose+' −',n.x,n.y+n.r+19,col,'600 13px',95)
-   hits.push({x:n.x,y:n.y,w:44,h:n.r+24,purpose:n.purpose,text:n.tooltip})
+   hits.push({x:n.x,y:n.y,w:44,h:n.r+24,node:n,purpose:n.purpose,text:n.tooltip})
    continue
   }
   const compact=w<680
   const width=compact?52:Math.min(98,w*.098)
   const lx=n.x+n.dir*(n.r+width/2+4)
   label(n.purpose,lx,n.y+4,col,'600 12px',width)
-  hits.push({x:(n.x+lx)/2,y:n.y,w:Math.abs(n.x-lx)/2+Math.max(n.r,width/2),h:n.r+3,purpose:n.purpose,text:n.tooltip})
+  hits.push({x:(n.x+lx)/2,y:n.y,w:Math.abs(n.x-lx)/2+Math.max(n.r,width/2),h:n.r+3,node:n,purpose:n.purpose,text:n.tooltip})
   for(const o of n.preview){
    const anchor={x:lx+n.dir*width/2,y:n.y,r:0,opacity:n.opacity}
    c.globalAlpha=1
@@ -556,15 +587,49 @@ function select(project='',agent='',keepBranch=false){
   state.time=before>=start&&before<=end?before:end
  }
 }
-let activityScope=''
-function matchesActivity([,a,k,b],scope){
+let activityScope='',crossEvidence=new Map(),subParents=null
+let returns=[],returnCursor=0
+function hasReturned(link){
+ if(!link?.back||link.back.at>state.time)return false
+ return preview?.event!==link.request||preview.backDelay!=null&&preview.elapsed>=preview.backDelay
+}
+function returnAge(link){
+ if(state.live&&link.back.liveAt!=null)return objectClock()-link.back.liveAt
+ if(!preview)return objectClock()-link.back.at
+ if(preview.event!==link.request||preview.backDelay==null)return Infinity
+ return preview.elapsed-preview.backDelay
+}
+function returnStyle(link){
+ return link.back.inferred?'inferredReturn':link.back.signal==='error'?'returnError':'returned'
+}
+function* returnPaths(){
+ const duration=pulseDuration()
+ for(const [at,link] of returns){
+  if(at>state.time)break
+  if(!hasReturned(link))continue
+  const [,caller,,target]=link.request
+  yield {link,from:target,to:caller,kind:returnStyle(link),active:returnAge(link)<duration}
+ }
+}
+function visibleLink(row){
+ const link=crossEvidence.get(row)
+ return link?.first&&link.first[0]<=state.time?link:null
+}
+function matchesActivity([time,a,k,b],scope,parents){
  if(!scope)return true
  const cross=Boolean(b&&agents[b]&&agents[a][0]!==agents[b][0])
  const message=k==='message'||(k==='reply'&&Boolean(b))
  const sub=!cross&&(k==='spawn'||k==='stop'||k==='dispatch')
  if(scope==='cross')return cross
  if(scope==='messages')return message
- if(scope==='subagents')return sub
+ if(scope==='subagents'){
+  // One predicate over original rows, even when a nested spawn is both a
+  // lifecycle event and a child action. Keep replies without a destination.
+  const sender=parents?.get(a)
+  if(sub||sender&&time>=sender.since)return true
+  const child=message&&b&&parents?.get(b)
+  return Boolean(child&&child.id===a&&time>=child.since)
+ }
  return cross||sub||message||k==='failure'
 }
 $('activityScope').onchange=e=>{
@@ -609,21 +674,28 @@ function updateProjects(){
  for(const [p,set] of projects)option(project,p,p+'  ·  '+set.size)
  project.value=state.project
 }
-function find(t){
- let lo=0,hi=rows.length
- while(lo<hi){const m=(lo+hi)>>1;if(rows[m][0]<=t)lo=m+1;else hi=m}
+function find(t,events=rows){
+ let lo=0,hi=events.length
+ while(lo<hi){const m=(lo+hi)>>1;if(events[m][0]<=t)lo=m+1;else hi=m}
  return lo
 }
 function rebuild(changed=false){
  preview=null
  if(changed||state.live)tailMs=0
  updateProjects()
- const relevant=all.filter(e=>(!state.device||agents[e[1]][4]===state.device)&&(state.agent?e[1]===state.agent||e[3]===state.agent:
-  !state.project||agents[e[1]][1]===state.project||agents[e[3]]?.[1]===state.project))
+ const cross=activityScope==='cross'
+ $('linkedKey').hidden=cross
+ $('confirmedKey').hidden=$('inferredKey').hidden=$('returnErrorKey').hidden=!cross
+ const deviceRows=state.device?all.filter(r=>agents[r[1]][4]===state.device):all
+ const accept=e=>state.agent?e[1]===state.agent||e[3]===state.agent:
+  !state.project||agents[e[1]][1]===state.project||agents[e[3]]?.[1]===state.project
+ const relevant=cross?deviceRows:deviceRows.filter(accept)
  // Playback speed must never change the time range or its event counts.
  end=state.live?Date.now():relevant.at(-1)?.[0]??Date.now()
  start=state.window?end-state.window:relevant[0]?.[0]??end-hour
- rows=relevant.filter(e=>e[0]>=start&&e[0]<=end&&matchesActivity(e,activityScope))
+ subParents=activityScope==='subagents'?subagentParents(relevant,agents,end):null
+ rows=cross?crossRows(relevant,crossEvidence,start,end,accept):
+  relevant.filter(e=>e[0]>=start&&e[0]<=end&&matchesActivity(e,activityScope,subParents))
  scopeMembers=null
  if(branchView.id&&!state.agent){
   const ids=branchMembers(branchView.id,rows,agents)
@@ -633,9 +705,11 @@ function rebuild(changed=false){
    rows=scoped
   }else branchView.id=''
  }
+ returns=crossEvidence.size?returnSchedule(rows,crossEvidence):[]
+ returnCursor=0
  if(!state.live&&rows.length){
   start=rows[0][0]
-  end=rows.at(-1)[0]
+  end=Math.max(rows.at(-1)[0],returns.at(-1)?.[0]??0)
  }
  if(end<=start)end=start+1
  if(state.live)state.time=end
@@ -672,10 +746,37 @@ $('play').onclick=()=>{
  if(state.time>=end)state.time=start
  state.playing=!state.playing;dirty=true
 }
-// A feed preview animates one row while the historical cursor stays fixed.
+// In Cross-agent, a request can replay its visible follow-ups. Compress
+// pauses between actions without synthesizing events or moving their timestamps.
 let preview=null
+function feedPreview(event,limit,through=state.time){
+ const result={event,limit,through,elapsed:0,started:null}
+ const link=crossEvidence.get(event)
+ if(link?.request!==event)return result
+ const times=new Map([[event[0],0]])
+ if(activityScope==='cross'&&link.first){
+  for(let i=0;i<limit;i++){
+   if(crossEvidence.get(rows[i])===link)times.set(rows[i][0],0)
+  }
+ }
+ if(times.size>1){
+  const gap=Math.min(440,4400/(times.size-1))
+  let step=0
+  for(const t of times.keys())if(t!==event[0])times.set(t,1500+gap*step++)
+  result.times=times
+ }
+ // Give the last action time to land, even for sub-second commands. Keep
+ // the return clock separate in case the reply and exit have the same time.
+ if(link.back?.at<=through&&returns.some(([,l])=>l===link)&&
+    (!link.back.basis||rows.indexOf(link.back.basis)<limit)){
+  result.times=times
+  result.backDelay=1500+Math.max(...times.values())
+  result.backAt=link.back.at
+ }
+ return result
+}
 function pulseAge(t){
- return preview ? preview.elapsed : objectClock()-t
+ return preview ? preview.elapsed-(preview.times?.get(t)??0) : objectClock()-t
 }
 function seek(t,playing=false){
  endedPlaying=false
@@ -723,28 +824,38 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
  }
  // Some Codex forks repeat earlier parent calls. Keep a single copy and retain
  // the original target name so it can resolve when more sessions are loaded.
- for(const s of logs.values())for(const row of s.rows){
-  const key=s.family+':'+row[0]+':'+row[9]
-  if(seen.has(key))continue
-  seen.add(key)
-  // Keep the original destination in the log for later live snapshots.
-  if(row[3]){
-   const linked=row.slice()
-   const family=row[3].startsWith('cli:')?row[3].slice(4):''
-   if(row[2]==='dispatch'&&Object.hasOwn(palette,family)&&!['Action','File','Terminal'].includes(family)){
-    // A CLI invocation identifies a family, never a specific receiving session.
-    agents[row[3]]=[family,'','','','']
-   }else linked[3]=resolve(s,row[3])
-   events.push(linked)
-  }else events.push(row)
+ const publicPages=guestView?new WeakMap():null
+ for(const [path,s] of logs){
+  // A guest page is an upload boundary, never a device identifier.
+  const page=publicPages&&/^cloud\/([0-9a-f]{64})\//.exec(path)?.[1]
+  for(const row of s.rows){
+   const key=s.family+':'+row[0]+':'+row[9]
+   if(seen.has(key))continue
+   seen.add(key)
+   // Keep the original destination in the log for later live snapshots.
+   if(row[3]){
+    const linked=row.slice()
+    const family=row[3].startsWith('cli:')?row[3].slice(4):''
+    if(row[2]==='dispatch'&&Object.hasOwn(palette,family)&&!['Action','File','Terminal'].includes(family)){
+     // An external dispatch identifies a family, never a specific receiving session.
+     agents[row[3]]=[family,'','','','']
+    }else linked[3]=resolve(s,row[3])
+    events.push(linked)
+   }else events.push(row)
+   if(page)publicPages.set(events.at(-1),page)
+  }
  }
+ const incremental=state.live&&all.length&&!remove
  all=events.sort((a,b)=>a[0]-b[0])
+ const evidence=crossActivity(all,agents,publicPages)
+ if(incremental)liveReturns(crossEvidence,evidence,Date.now())
+ crossEvidence=evidence
  if(!all.length){
   if(!$('modelsPage').hidden)renderModelUsage([],0)
   $('activityEmpty').hidden=true
   initialRange=true;cursor=0
   state.live=true;state.playing=false;purposeMode=true
-  motion.clear();network=null;hits=[];pages.style.display='none'
+  motion.clear();network=null;hits=[];arrows.length=0;pages.style.display='none'
   layout=[];links=[];landings=[];lastPreview=null;hovered=null
   positions.clear();previousTopology='';statsFor=()=>''
   tip.textContent=''
@@ -771,7 +882,7 @@ function onLogs(folder,updates,remove=false,hideArchives=false){
  rebuild(replaced)
  if(active){
   const event=rows.find(r=>r[0]===active.event[0]&&r[1]===active.event[1]&&r[9]===active.event[9])
-  if(event)preview={...active,event,limit:Math.min(active.limit,rows.length)}
+  if(event)preview={...feedPreview(event,Math.min(active.limit,rows.length),active.through),started:active.started,elapsed:active.elapsed}
  }
 }
 function feed(){
@@ -784,7 +895,38 @@ function feed(){
  for(let j=0;j<(preview?.limit??cursor);j++)peakUsage=Math.max(peakUsage,rows[j][8]?.total||0)
  const parent=$('feed'),scroll=parent.scrollTop
  parent.replaceChildren()
- for(let i=(preview?.limit??cursor)-1;i>=0&&parent.childElementCount<100;i--){
+ const limit=preview?.limit??cursor,through=preview?.through??state.time
+ function playRow(row,event){
+  if(preview?.event===event)row.style.background='#21405a'
+  row.onclick=()=>{
+   if(chosen&&state.filter==='returns'){chosen='';resetMap()}
+   seek(event[0])
+   page=0
+   preview=feedPreview(event,limit,through)
+  }
+ }
+ function returnBadge(row,link,showTime){
+  const {at,label,reason,direction,inferred,error}=returnDetails(link,agents)
+  const text=label+(showTime?' · '+clock(at):'')
+  const badge=el('span',row,text,'evidence'+(inferred?' inferred':error?' returnError':''))
+  badge.title=direction+' · '+date(at)+' '+clock(at)+'\n'+reason
+  row.title=(row.title?row.title+'\n':'')+badge.title+'\nClick to replay the round trip.'
+ }
+ // A separate listing of the same requests, ordered by return time. No
+ // second token meter or event is generated for these visual cues.
+ if(state.filter==='returns'){
+  for(let i=find(through,returns)-1;i>=0&&parent.childElementCount<100;i--){
+   const [at,link]=returns[i]
+   const row=el('button',parent,'')
+   el('i',row,'','dot').style.color=flowColors[returnStyle(link)]
+   el('strong',row,returnDetails(link,agents).direction)
+   el('time',row,clock(at)).title=date(at)
+   returnBadge(row,link,false)
+   const ms=at-link.request[0]
+   el('small',row,'Requested '+date(link.request[0]).slice(5)+' '+clock(link.request[0])+' · '+(ms<1000?ms+'ms':Math.round(ms/1000)+'s'))
+   playRow(row,link.request)
+  }
+ }else for(let i=limit-1;i>=0&&parent.childElementCount<100;i--){
   const [t,a,k,b,v,files]=rows[i]
   if(state.filter==='scripts'?!rows[i][7]:state.filter&&state.filter!==k)continue
   if(purposeMode&&chosen&&chosen!==rows[i][6])continue
@@ -793,7 +935,17 @@ function feed(){
   el('strong',row,flowNames[k]&&b&&agents[a][0]!==agents[b][0]?flowNames[k]+' · '+agents[a][0]+' → '+agents[b][0]:name(a)+(b?' → '+name(b):''))
   if(b)row.title=name(a)+' → '+name(b)
   el('time',row,clock(t)).title=date(t)
-  const action=(purposeMode||guestView)&&!b&&rows[i][6]!=='Collaboration'?rows[i][6]:kinds[k]
+  const link=crossEvidence.get(rows[i])
+  if(link&&(activityScope==='cross'||link.request===rows[i])){
+   const [text,reason]=evidenceText(link,rows[i],agents,state.time)
+   const inferred=link.inferred&&(link.request!==rows[i]||visibleLink(rows[i]))
+   const badge=el('span',row,text,'evidence'+(inferred?' inferred':''))
+   badge.title=reason
+   const replay=activityScope==='cross'&&link.request===rows[i]&&visibleLink(rows[i])
+   row.title=(row.title?row.title+'\n':'')+reason+(replay?'\nClick to replay the request and follow-up activity.':'')
+   if(link.request===rows[i]&&hasReturned(link)&&(!link.back.basis||returns.some(([,l])=>l===link)))returnBadge(row,link,true)
+  }
+  const action=(purposeMode||guestView||activityScope==='cross')&&!b&&rows[i][6]!=='Collaboration'?rows[i][6]:kinds[k]
   const detail=guestView?[action,files.length?files.length+(files.length===1?' object':' objects'):'']:
    [device.hidden?agents[a][4]:deviceMenu.title(agents[a][4]),agents[a][1],action,rows[i][7]||toolName(v),files.map(f=>f.label||f).join(', ')]
   const info=el('small',row,detail.filter(Boolean).join(' · '))
@@ -805,14 +957,7 @@ function feed(){
    info.prepend(badge)
   }else info.title='No model was reported for this event.'
   tokenMeter(row,rows[i][8],peakUsage,preview?.event===rows[i])
-  const event=rows[i]
-  if(preview?.event===event)row.style.background='#21405a'
-  row.onclick=()=>{
-   const limit=preview?.limit??cursor
-   seek(t)
-   page=0
-   preview={event,elapsed:0,started:null,limit}
-  }
+  playRow(row,rows[i])
  }
  if(!parent.children.length)el('div',parent,'No matching events. Try replay or a longer time range.','empty')
  parent.scrollTop=scroll
@@ -980,12 +1125,16 @@ function placeAgents(nodes,edges){
  previousTopology=key
 }
 function pulseDuration(){
- if(preview)return 2600
+ if(preview)return preview.times?1500:2600
  return state.live?7500:Math.max(1700,replaySpeed*1200)
 }
 // At high speeds thousands of calls may share one frame. Sample only the
 // moving lights, keeping separate time slots for communication and tools.
 function visiblePulses(){
+ if(preview?.times){
+  const link=crossEvidence.get(preview.event)
+  return row=>crossEvidence.get(row)===link&&preview.times.has(row[0])&&pulseAge(row[0])<pulseDuration()
+ }
  if(preview)return row=>row===preview.event
  const duration=pulseDuration(),cutoff=objectClock()-duration
  if(state.live||replaySpeed<=256||cursor-find(cutoff-1)<=192)return row=>row[0]>=cutoff
@@ -999,7 +1148,7 @@ function visiblePulses(){
  }
 }
 let statsFor=()=>''
-function linksToHub(edges,hub){return [...edges.values()].some(e=>e.to===hub)}
+function linksToHub(edges,hub){return [...edges.values()].some(e=>e.to===hub||e.from===hub)}
 function arrange(){
  statsFor=callStats(rows,cursor,id=>agents[id][0])
  branchMode()
@@ -1008,6 +1157,7 @@ function arrange(){
  $('detail').hidden=false
  $('detail').textContent=state.agent?'Back to sessions':branchView.id?'All branches':'Back to overview'
  $('detail').title=$('detail').textContent
+ $('detail').classList.toggle('overview',!state.agent&&!branchView.id)
  $('detail').onclick=()=>{
   if(!state.agent&&branchView.id)return inspectBranch('')
   if(!state.agent)return changeView(true)
@@ -1024,7 +1174,9 @@ function arrange(){
  }
  function agent(id){
   if(byId.has(id))return byId.get(id)
-  const [family,p,parentId,role]=agents[id]
+  const [family,p,recordedParent,role]=agents[id]
+  const parent=subParents?.get(id)
+  const parentId=parent&&parent.since<=state.time?parent.id:recordedParent
   const hub=hubFor(id)
   const n={id,p,hub,family,parentId,role,spawnedBy:new Set(),count:0,objects:new Map(),unresolved:[],col:color(id)}
   hub.sessions.push(n)
@@ -1045,7 +1197,13 @@ function arrange(){
   if(b){
    const cli=b.startsWith('cli:')
    if(!cli&&scopeMembers&&!scopeMembers.has(b))continue
-   const dest=cli?hubFor(b):agent(b),to=cli?dest:visible(dest)
+   // Show the inferred route only after the receiving activity is visible.
+   // It is never a parent, a spawn, a usage transfer or a replacement ID.
+   const link=cli&&activityScope==='cross'?visibleLink(rows[i]):null
+   const inferred=!!(link?.inferred&&(!scopeMembers||scopeMembers.has(link.recipient)))
+   const dest=inferred?agent(link.recipient):cli?hubFor(b):agent(b)
+   const to=cli&&!inferred?dest:visible(dest)
+   if(inferred)dest.followUp=link
    dest.lastAt=t
    if(!cli)dest.hub.lastAt=t
    if(k==='spawn')dest.spawnedBy.add(a)
@@ -1053,8 +1211,9 @@ function arrange(){
     from.internal=(from.internal||0)+1
     if(active)(from.internalTimes??=[]).push(t)
    }else{
-    const key=from.id+'>'+to.id+'|'+k
-    if(!edges.has(key))edges.set(key,{from,to,weight:0,messages:[],kind:k,col:flowColors[k]||'#ffbd75'})
+    const key=from.id+'>'+to.id+'|'+k+(inferred?'?':'')
+    const col=activityScope==='cross'&&agents[a][0]!==agents[b][0]?(inferred?'#ffc083':'#77dfc6'):flowColors[k]||'#ffbd75'
+    if(!edges.has(key))edges.set(key,{from,to,weight:0,messages:[],kind:k,col,inferred})
     const edge=edges.get(key)
     edge.weight++
     if(active)edge.messages.push(t)
@@ -1075,8 +1234,24 @@ function arrange(){
    }
   }
  }
+ for(const {link,from:target,to:caller,kind,active} of returnPaths()){
+  // A recorded CLI exit belongs to the requested agent family. Do not
+  // promote a guessed session to an explicitly identified recipient.
+  const origin=link.back.basis?.[1]||target
+  const from=origin.startsWith('cli:')?hubFor(origin):visible(agent(origin))
+  const to=visible(agent(caller))
+  const key=from.id+'>'+to.id+'|'+kind
+  if(!edges.has(key))edges.set(key,{from,to,kind,col:flowColors[kind],weight:0,backs:[],inferred:link.back.inferred})
+  const edge=edges.get(key)
+  edge.weight++
+  if(active)edge.backs.push(link)
+ }
  linkSessions(byId)
  if(!state.agent){
+  // Never import a hidden parent's other work to recognise a child.
+  if(subParents)for(const n of byId.values()){
+   n.outsideParent=!!n.parentId&&!byId.has(n.parentId)&&subParents.has(n.id)
+  }
   const usage=branchMetrics(byId,rows,cursor)
   const order=[...byId.values()].filter(n=>!n.parent)
   for(const n of order){
@@ -1094,7 +1269,7 @@ function arrange(){
   for(const hub of models.values()){
    if(!isExpanded(hub.id))continue
    for(const n of hub.sessions){
-    n.col=depthColors[Math.min(n.depth,3)]
+    n.col=depthColors[!n.depth&&(n.parent||n.outsideParent)?2:Math.min(n.depth,3)]
     layout.push(n)
    }
   }
@@ -1154,6 +1329,7 @@ function placeSwarm(hubs,w,h,lead){
   }
   const {n,children}=items[0],count=children.length
   const size=Math.min(width,height)
+  n.labelWidth=Math.max(24,Math.min(124,width-14))
   n.x=x+width/2;n.y=y+height/2-(count?0:12)
   n.r=Math.max(12,Math.min(size*(count?.085:.145),18+Math.log2(n.count+1)*1.55))
   if(!count)return
@@ -1163,6 +1339,66 @@ function placeSwarm(hubs,w,h,lead){
  pack(groups,6,50,w-12,h-68-$('legend').offsetHeight)
 }
 let hovered=null
+// Keep only arrows actually painted this frame. Layout objects are rebuilt
+// during playback, so match the direction and kind by stable endpoint names.
+const arrows=[]
+const endpoint=n=>n.id??n.family??n.purpose
+function arrowFocused(a,b,kind,inferred=false){
+ return hovered?.arrow&&hovered.kind===kind&&hovered.inferred===inferred&&
+  endpoint(hovered.from)===endpoint(a)&&endpoint(hovered.to)===endpoint(b)
+}
+function markArrow(c,path,from,to,kind,col,caption,inferred=false){
+ const head=path(.64)
+ arrows.push({arrow:true,head,path,from,to,kind,col,inferred})
+ flowMark(c,path,kind,col,caption,head)
+}
+// Curve distance is needed only on pointer movement. Use the same trimmed
+// path as the travelling light, with a screen-space tolerance at every zoom.
+function arrowAt(x,y,heads){
+ const z=state.zoom,limit=heads?Math.max(8,10/z):4/z
+ let closest,best=limit*limit
+ for(const arrow of arrows){
+  if(heads){
+   const [a,b]=arrow.head,d=(a-x)**2+(b-y)**2
+   if(d<best){closest=arrow;best=d}
+   continue
+  }
+  const steps=Math.ceil(20*Math.max(1,Math.sqrt(z)))
+  let [a,b]=arrow.path(0)
+  for(let i=1;i<=steps;i++){
+   const [u,v]=arrow.path(i/steps),dx=u-a,dy=v-b
+   const t=Math.max(0,Math.min(1,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1)))
+   const d=(x-a-t*dx)**2+(y-b-t*dy)**2
+   if(d<best){closest=arrow;best=d}
+   a=u;b=v
+  }
+ }
+ return closest
+}
+function highlightArrow(c){
+ if(!hovered?.arrow)return
+ const edge=arrows.find(e=>arrowFocused(e.from,e.to,e.kind,e.inferred))
+ if(!edge){hovered=null;graph.style.cursor='';return}
+ const {path,from,to,kind,head,inferred}=edge
+ const col=inferred?'#ffc083':edge.col,z=state.zoom
+ c.save()
+ c.globalAlpha=1
+ c.strokeStyle=c.shadowColor=col;c.shadowBlur=10
+ c.lineWidth=2.5/z
+ if(inferred||kind==='inferredReturn')c.setLineDash([5,4])
+ else c.lineCap='round'
+ c.beginPath();c.moveTo(...path(0))
+ for(let i=1;i<=48;i++)c.lineTo(...path(i/48))
+ c.stroke()
+ c.setLineDash([])
+ flowMark(c,path,kind,'#ffffff',false,head,Math.max(1.2,1.35/z))
+ for(const n of [from,to]){
+  c.beginPath();c.arc(n.x,n.y,n.r+4/z,0,Math.PI*2)
+  c.lineWidth=2.6/z;c.strokeStyle=col;c.stroke()
+  c.lineWidth=1/z;c.strokeStyle='#f0ffff';c.stroke()
+ }
+ c.restore()
+}
 // Fan out from the source rim with a single bend. Short branches stay shallow.
 function objectRoute(c,a,b,col,active,focus){
  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1
@@ -1181,7 +1417,7 @@ function objectRoute(c,a,b,col,active,focus){
   return [v*v*x0+2*v*t*mx+t*t*x1,v*v*y0+2*v*t*my+t*t*y1]
  }
 }
-function route(c,a,b,col,active,focus,dense,bend){
+function route(c,a,b,col,active,focus,dense,bend,inferred=false){
  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1
  const k=bend*Math.min(72,len*.19)/len
  const mx=(a.x+b.x)/2-dy*k,my=(a.y+b.y)/2+dx*k
@@ -1190,7 +1426,8 @@ function route(c,a,b,col,active,focus,dense,bend){
   return [v*v*a.x+2*u*v*mx+u*u*b.x,v*v*a.y+2*u*v*my+u*u*b.y]
  }
  c.save();c.globalAlpha=Math.min(a.opacity??1,b.opacity??1)*(focus?.8:active?.55:dense?.18:.27)
- c.strokeStyle=col;c.lineWidth=active?1.65:1
+ if(inferred){c.setLineDash([5,4]);c.globalAlpha=Math.max(c.globalAlpha,.54)}
+ c.strokeStyle=inferred?'#ffc083':col;c.lineWidth=active?1.65:inferred?1.35:1
  c.beginPath();c.moveTo(a.x,a.y);c.quadraticCurveTo(mx,my,b.x,b.y);c.stroke();c.restore()
  return point
 }
@@ -1226,17 +1463,40 @@ function comet(c,circle,path,f,col,text,target,travel){
  hits.push({x,y,w:7,h:7,action:true,text})
 }
 
+function subagentTip({count,tokens},measure,field){
+ if(!count)return 'No linked subagents'
+ const amount=tokens==null?'Token usage unavailable':exactNumber(tokens)+' tokens'
+ const parts=[count+(count===1?' subagent':' subagents'),amount]
+ if(graphMetric(field)!=='tokens')parts.push(measureTip({value:measure.delegated},field))
+ if(measure.value>0&&(graphMetric(field)!=='tokens'||tokens!=null))parts.push(shareLabel(measure))
+ return parts.join(' · ')
+}
+function hubTip(n,field,open){
+ if(!n.sessions.length)return n.id+' · Delegation target · Session unknown'+statsFor(n.id)
+ const sessions=n.sessions.length+(n.sessions.length===1?' session':' sessions')
+ const internal=n.internal?' · Internal messages '+n.internal+'×':''
+ const details=n.subagents?'\n'+measureTip(n.measure,field)+'\n'+subagentTip(n.subagents,n.measure,field):''
+ return n.id+' · '+sessions+' · '+exactNumber(n.count)+' events'+internal+
+  details+modelDetails(n)+statsFor(n.id)+'\nClick to '+(open?'collapse':'expand')
+}
 function sessionTip(n){
- const level=n.depth===1?'Top level · No recorded parent':n.depth===2?'Subagent · Level 2':
+ const level=n.outsideParent?'Subagent · Parent outside view':n.parent&&!n.depth?'Subagent · Unknown level':n.depth===1?'Top level · No recorded parent':n.depth===2?'Subagent · Level 2':
   n.depth?'Nested subagent · Level '+n.depth:'Unknown level · '+n.reason
  const lines=[name(n.id)+' · '+level+modelDetails(n)]
  if(!device.hidden)lines.push(deviceMenu.title(agents[n.id][4]))
+ if(n.followUp){
+  const [status,reason]=evidenceText(n.followUp,n.followUp.first,agents,state.time)
+  lines.push(status,reason)
+ }
  if(n.parent)lines.push('Parent  '+name(n.parent.id))
- if(n.children.length)lines.push('Direct subagents  '+n.children.length)
+ if(n.children.length&&n.usage?.members!==n.children.length+1)lines.push('Direct subagents  '+n.children.length)
  if(n.usage){
-  const {own,members}=n.usage
+  const {own,total,members}=n.usage
   const field=$('branchMetric').value
-  if(members>1)lines.push('Branch · '+measureTip(n.branchMeasure,field)+' · '+shareLabel(n.branchMeasure))
+  if(members>1){
+   const tokens=total.samples>own.samples?total.tokens-(own.tokens??0):null
+   lines.push('Branch · '+measureTip(n.branchMeasure,field),subagentTip({count:members-1,tokens},n.branchMeasure,field))
+  }
   lines.push('Session · '+measureTip({value:metricValue(own,graphMetric(field))},field))
   lines.push(exactNumber(own.events)+' events · '+exactNumber(own.tools)+' tool calls'+(own.samples?' · '+usageText(own.tokens)+' tokens':''))
   const top=topPurposes(own).slice(0,2)
@@ -1289,6 +1549,7 @@ function draw(){
  const [c,w,h]=canvas('graph')
  const z=state.zoom
  hits=[]
+ arrows.length=0
  c.fillStyle='#97b9dc18'
  for(let x=12;x<w;x+=24)for(let y=12;y<h;y+=24)c.fillRect(x,y,1,1)
  c.save()
@@ -1316,26 +1577,33 @@ function draw(){
  const {branch,focus}=state.agent?{branch:new Set()}:drawTree(c)
  const field=$('branchMetric').value
  const captions=[]
- for(const {from:a,to:b,col,weight,pulses,kind,messages=[]} of links){
-  const active=messages.some(t=>pulseAge(t)<duration)||Boolean(pulses?.some(p=>pulseAge(p.t)<duration))
-  const focus=hovered?.id&&(hovered.id===a.id||hovered.id===b.id)
+ for(const {from:a,to:b,col,weight,pulses,kind,inferred,messages=[],backs} of links){
+  const returning=backs?.some(link=>returnAge(link)<duration)
+  const active=returning||messages.some(t=>pulseAge(t)<duration)||Boolean(pulses?.some(p=>pulseAge(p.t)<duration))
+  const focus=hovered?.id&&(hovered.id===a.id||hovered.id===b.id)||arrowFocused(a,b,kind,inferred)
   // drawTree already connects parent and child sessions.
   if(!active&&!focus&&!state.agent&&kind!=='dispatch'&&(b.parent===a||a.parent===b))continue
   if(pulses)b.wire=(ctx,end)=>route(ctx,a,end,col,false,false,false,.85)
-  const path=route(c,a,b,col,active,focus,layout.length>10&&!pulses&&kind!=='dispatch',weight?1:.85)
-  if(active)activity(c,a,col,pulseAge(messages.at(-1)??pulses.at(-1).t)/duration)
+  const bend=kind==='returnError'?1.5:kind==='inferredReturn'?1.9:weight?1:.85
+  const path=route(c,a,b,col,active,focus,layout.length>10&&!pulses&&kind!=='dispatch',bend,inferred)
+  if(active)activity(c,a,col,(returning?returnAge(backs.at(-1)):pulseAge(messages.at(-1)??pulses.at(-1).t))/duration)
   for(const p of pulses||[])comet(c,circle,path,pulseAge(p.t)/duration,palette.Action,p.action+' → '+b.label,b,duration)
-  if(flowNames[kind]&&(active||focus||kind==='dispatch')){
+  if(flowNames[kind]&&(active||focus||kind==='dispatch'||backs)){
    const [x,y]=path(.5)
    const caption=active&&!captions.some(([px,py])=>Math.abs(px-x)<78&&Math.abs(py-y)<41)
    if(caption)captions.push([x,y])
-   flowMark(c,path,kind,col,caption)
+   markArrow(c,path,a,b,kind,col,caption,inferred)
+  }
+  for(const link of backs||[]){
+   const {at,label,direction}=returnDetails(link,agents)
+   comet(c,circle,path,returnAge(link)/duration,col,label+' · '+clock(at)+'\n'+direction,b,duration)
   }
   for(const t of messages){
-   const info=(flowNames[kind]||'Activity')+' · '+clock(t)+'\n'+(a.model?a.id:name(a.id))+' → '+(b.model?b.id:name(b.id))
+   const info=(inferred?'Inferred session · ':'')+(flowNames[kind]||'Activity')+' · '+clock(t)+'\n'+(a.model?a.id:name(a.id))+' → '+(b.model?b.id:name(b.id))
    comet(c,circle,path,pulseAge(t)/duration,col,info,b,duration)
   }
  }
+ highlightArrow(c)
  for(const n of layout){
   for(const child of n.satellites){
    c.globalAlpha=child.opacity
@@ -1389,16 +1657,16 @@ function draw(){
      circle(x+Math.cos(angle)*r*1.12,y+Math.sin(angle)*r*1.12,3,'#ffbd75')
     }
    }
-   const text=!n.sessions.length?n.id+' · CLI target · Session unknown'+statsFor(n.id):n.id+' · '+n.count+' events\n'+measureTip(n.measure,field)+' · '+shareLabel(n.measure)+'\n'+n.sessions.length+(n.sessions.length===1?' session':' sessions')+(n.internal?' · Internal messages '+n.internal+'×':'')+modelDetails(n)+statsFor(n.id)+'\nClick to '+(open?'collapse':'expand')
+   const text=n.tip??=hubTip(n,field,open)
    if(hovered?.id===n.id&&!tip.hidden&&tip.textContent!==text)tip.textContent=text
-   hits.push({x,y:y+25,w:Math.max(42,r),h:r+32,id:n.id,model:true,text})
+   hits.push({x,y:y+18,w:Math.max(Math.min(42,(n.labelWidth??124)/2),r),h:r+25,node:n,id:n.id,model:true,text})
   }else{
    if(state.agent&&((r*z>=12&&layout.length<20)||layout.length<=8)){
     label(name(n.id),x,y+r+16,col,'600 11px',Math.min(122,5.8*r))
    }
    const text=n.tip??=sessionTip(n)
    if(hovered?.id===n.id&&!tip.hidden&&tip.textContent!==text)tip.textContent=text
-   hits.push({x,y,w:Math.max(r+3,8),h:Math.max(r+3,8),id:n.id,p:n.p,text})
+   hits.push({x,y,w:Math.max(r+3,8),h:Math.max(r+3,8),node:n,id:n.id,p:n.p,text})
   }
  }
  c.globalAlpha=1
@@ -1413,6 +1681,16 @@ function hit(e){
  const w=$('graph').clientWidth,h=$('graph').clientHeight
  const x=(e.offsetX-w/2-state.x)/state.zoom+w/2,y=(e.offsetY-h/2-state.y)/state.zoom+h/2
  const near=n=>Math.abs(n.x-x)<=n.w&&Math.abs(n.y-y)<=n.h
+ const head=arrowAt(x,y,true)
+ // Nodes and rank labels are drawn over the arrows. Only their visible
+ // area, not the extra padding around small dots, should mask a head.
+ if(head){
+  for(let i=hits.length-1;i>=0;i--){
+   const h=hits[i],n=h.node
+   if((n&&Math.hypot(n.x-x,n.y-y)<=n.r)||((h.branchLabel||h.object)&&near(h)))return h
+  }
+  return head
+ }
  if(!purposeMode){
   let closest,distance=Infinity
   for(const n of hits){
@@ -1422,7 +1700,7 @@ function hit(e){
   }
   if(closest)return closest
  }
- return hits.find(n=>n.action&&near(n))||[...hits].reverse().find(near)
+ return hits.find(n=>n.action&&near(n))||[...hits].reverse().find(near)||arrowAt(x,y,false)
 }
 const graph=$('graph')
 graph.onwheel=e=>{
@@ -1449,6 +1727,11 @@ graph.onpointermove=e=>{
  }
  const target=hit(e)
  hovered=target
+ if(target?.arrow){
+  graph.style.cursor='default'
+  tip.hidden=true
+  return
+ }
  graph.style.cursor=target?'pointer':''
  tip.hidden=!target
  if(target){
@@ -1475,7 +1758,7 @@ graph.onpointerup=e=>{
  if(!click)return
  const target=hit(e)
  if(!target)return
- if(target.action)return
+ if(target.action||target.arrow)return
  if(target.branchLabel&&!branchView.id)return inspectBranch(target.id)
  if(target.object){seek(target.t);return}
  if(target.purpose){
@@ -1512,21 +1795,32 @@ function frame(t){
   }
   else if(state.playing&&!scrubbing){
    const nextIndex=find(state.time)
-   const next=rows[nextIndex]?.[0]
+   const nextReturn=find(state.time,returns)
+   const next=Math.min(rows[nextIndex]?.[0]??Infinity,returns[nextReturn]?.[0]??Infinity)
    const prev=rows[nextIndex-1]?.[0]
-   if(next-state.time>60000&&state.time-prev>objectLifetime())state.time=next-1000
+   const last=Math.max(prev??start,returns[nextReturn-1]?.[0]??start)
+   if(Number.isFinite(next)&&next-state.time>60000&&state.time-last>objectLifetime())state.time=next-1000
    state.time=Math.min(end,state.time+dt*replaySpeed)
    if(state.time>=end){state.playing=false;endedPlaying=true}
-  }
-  const index=find(state.time)
-  if(dirty||index!==cursor||objectClock()>=nextExpiry){
-   cursor=index;dirty=false;nextExpiry=Infinity
-   if($('modelsPage').hidden){arrange();joinScene(t);feed()}
-   else renderModelUsage(rows,cursor,id=>agents[id]?.[0])
   }
   if(preview){
    preview.started??=t
    preview.elapsed=t-preview.started
+   if(preview.times)for(const [when,delay] of preview.times){
+    if(delay>preview.elapsed)break
+    state.time=when
+   }
+   if(preview.elapsed>=preview.backDelay){
+    state.time=preview.backAt
+    if(!preview.arrived){preview.arrived=true;dirty=true}
+   }
+  }
+  const index=find(state.time),backIndex=find(state.time,returns)
+  if(dirty||index!==cursor||backIndex!==returnCursor||objectClock()>=nextExpiry){
+   returnCursor=backIndex
+   cursor=index;dirty=false;nextExpiry=Infinity
+   if($('modelsPage').hidden){arrange();joinScene(t);feed()}
+   else renderModelUsage(rows,cursor,id=>agents[id]?.[0])
   }
   if($('modelsPage').hidden){animateScene(t);animateGrowth(t)}
   tokenOrbit?.frame(t,!scrubbing&&(state.live||state.playing),!scrubbing&&!state.live&&state.time>=end)
@@ -1571,7 +1865,7 @@ async function boot(){
  try{
   const [response,{mountCloud}]=await Promise.all([
    fetch('./firebase-config.json',{cache:'no-store',signal:AbortSignal.timeout(5000)}),
-   import('./cloud.mjs?v=13-models')
+   import('./cloud.mjs?v=15-returns')
   ])
   const config=response.ok?await response.json():null
   if(!config?.projectId||!config.apiKey||!config.appId||config.authDomain!==config.projectId+'.firebaseapp.com')

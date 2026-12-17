@@ -2,6 +2,7 @@
 // A cold visit opens six live hours. Reopening a recent snapshot rechecks
 // the last two hour buckets (including the last compaction) and any gap.
 import {safeLabel} from './model-ids.mjs?v=3'
+import {validReturns} from './return-times.mjs?v=1'
 const hour=3600000,week=168*hour
 const floorHour=ms=>Math.floor(ms/hour)*hour
 const duration=ms=>[hour,6*hour,24*hour,week].includes(ms)?ms:6*hour
@@ -34,7 +35,8 @@ async function unpack(raw,decode){
   if(!s||s.project!=='Public'||s.rows.some(row=>
    row[4]!=='tool'||row[7]!==''||row[5].some(o=>o.label!==(o.type==='file'?'File':'Terminal'))))
    throw Error('Invalid guest fragment')
-  if(Object.keys(part).some(k=>!['family','id','role','parent','project','rows','models'].includes(k))||
+  if(Object.keys(part).some(k=>!['family','id','role','parent','project','rows','models','returns'].includes(k))||
+     !validReturns(part)||
      part.models!==undefined&&(!Array.isArray(part.models)||part.models.length!==s.rows.length||
        part.models.some(v=>v!==null&&!safeLabel(v)))||
      s.rows.some(r=>r[5].some(o=>Object.keys(o).length!==3)||r[8]&&Object.keys(r[8]).length!==7))cacheable=false

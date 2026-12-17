@@ -41,7 +41,9 @@ New private events include device tags automatically. To label older sessions, k
 
 ### Additional automatic sources
 
-Antigravity uses SQLite step metadata in `~/.gemini/antigravity/conversations`. The collector skips step payloads and counts shared response usage once. It maps recognized generation IDs to their recorded step indices. Unmatched steps keep their usage without a model label.
+Antigravity uses SQLite step metadata in `~/.gemini/antigravity/conversations`. For recognized delegations only, it checks the corresponding tool result locally for a CLI exit or WorkBuddy response. Codex checks terminal status on tool outputs matched by call ID. The collector keeps only the time and a fixed status for these returns. It discards the result text. Shared response usage counts once.
+
+Antigravity also reads parent IDs from the local conversation index. It checks tool arguments locally for direct CLI requests, WorkBuddy task calls and addressed messages. A spawn points to a specific child only when the parent and agent type match. Repeated types also require distinct launch times and matching child start records. Rescanning existing databases updates the original events and preserves their usage groups.
 
 The background collector also reads OpenCode (`~/.local/share/opencode/opencode.db` or the XDG data directory), CodeBuddy (`~/.codebuddy/projects` and `~/.codebuddy/sessions`) and DeepSeek Harness (`~/.dsh/sessions` or the configured `DSH_HOME/sessions`). These sources use the collector, outside the browser folder picker.
 
@@ -49,7 +51,7 @@ Each tool call is an event. Calls in one response share a single usage group. A 
 
 ### Include a Windows PC over SSH
 
-Use an existing trusted SSH alias with key-based access to the Windows account that runs the agents. Install Node.js 22.14 or newer on the PC. Copy the entire `sync/` directory plus `docs/adapters.js`, `docs/codex-worker.js`, `docs/model-ids.mjs` and `docs/vendor/` under `%USERPROFILE%\AppData\Local\AgentOrbit\app\`, keeping the directory structure.
+Use an existing trusted SSH alias with key-based access to the Windows account that runs the agents. Install Node.js 22.14 or newer on the PC. Copy the entire `sync/` directory plus `docs/adapters.js`, `docs/codex-worker.js`, `docs/model-ids.mjs`, `docs/return-times.mjs` and `docs/vendor/` under `%USERPROFILE%\AppData\Local\AgentOrbit\app\`, keeping the directory structure.
 
 On the enrolled Mac, run `node sync/login-agent.mjs start --public --windows YOUR_SSH_ALIAS`. The Mac starts the Windows reader over SSH and uploads both feeds. Windows keeps its masking key locally. No Firebase credential is copied. Both computers must be reachable for live Windows updates. After a disconnect, the collector reconciles history on reconnect. Run `node sync/login-agent.mjs start --public` to stop collecting new Windows activity.
 
@@ -67,6 +69,14 @@ Enable **Include compressed history** for older Codex logs in local mode. The br
 
 ## Activity filters
 
-The top selector applies to the graph, timeline and feed. The event-type menu further narrows only the feed. **Agent interactions** includes lifecycle events, delegations and messages. **Cross-agent** requires two distinct agent families. **Subagents** shows same-family launches, delegations and stops. **Messages** includes messages and replies with a recipient, excluding ordinary text responses.
+The top selector applies to the graph, timeline and feed. The event-type menu further narrows only the feed. **Agent interactions** includes lifecycle events, delegations and messages. **Cross-agent** shows requests between different agent families and related work by the recipient. **Subagents** shows same-family launches, delegations and stops, plus work and replies from linked child sessions and instructions from their parents. Each matching event appears once, even when a child launches another subagent. **Messages** includes messages and replies with a recipient, excluding ordinary text responses.
 
-A **CLI target** means the sender requested a known agent through a direct shell command. It does not establish success or identify a receiving session. The parser recognizes direct prompt forms such as `codex exec`, `claude -p`, `gemini -p`, `opencode run`, `codebuddy -p` and `dsh headless`. Wrappers, compound scripts, missing arguments and metadata-only sources can leave gaps. The collector sends only a fixed family label for these targets. Upgrades do not rewrite unchanged historical logs.
+In **Cross-agent**, click a request in the feed to replay its visible follow-up actions. A solid line marks a recorded relationship. A **Confirmed request** identifies the target agent family. A **Confirmed link** also identifies the recipient session.
+
+A dashed amber line marks an **Inferred** match. Orbit looks for a single top-level session of the target family first seen within two minutes of the request. It checks the same device or local source. In guest mode the match is limited to the same public batch and the device is unknown. Competing requests or sessions leave the request unlinked.
+
+Follow-up tracking ends at a return, reply, stop, failure, two minutes of inactivity or ten minutes after the request. The browser filters the original events and counts each usage group once.
+
+Select **Returns** in the event feed and click an entry to replay the round trip. Solid green shows a recorded CLI exit or MCP response. Solid red shows a recorded failure. Neither implies the quality of the work. A dashed amber return means a matched session replied without a recorded receipt. Silence alone produces no return. A recorded result can coexist with an inferred receiving session. The return animates at the recorded time without adding a second event or token charge.
+
+A **Delegation target** means the sender requested a known agent through a direct shell command or a recognized MCP task. Antigravity WorkBuddy task requests are grouped under CodeBuddy. It does not establish success or identify a receiving session. The parser recognizes direct prompt forms such as `codex exec`, `claude -p`, `gemini -p`, `opencode run`, `codebuddy -p` and `dsh headless`. Wrappers, compound scripts, missing arguments and metadata-only sources can leave gaps. The collector sends only a fixed family label for these targets. The collector leaves the original logs unchanged.

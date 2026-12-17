@@ -57,6 +57,36 @@ function action(s,p,t){
  if(s.turnModel)row.push(s.turnModel)
  s.rows.push(row)
 }
+// Only a terminal tool status can close a CLI dispatch. Never search stdout
+// for a purported exit code or keep output/terminal IDs in the cache.
+function cliExit(p){
+ const text=typeof p.output==='string'?p.output:''
+ const result=text.startsWith('{')?parse(text):p.output
+ for(const part of [p,result]){
+  if(part?.session_id!=null||part?.status!=null&&!['completed','failed','exited'].includes(part.status))return
+ }
+ if(/^(?:Chunk ID: [\w-]+\r?\n)?(?:Wall time: \d+(?:\.\d+)? seconds\r?\n)?Process running\b/.test(text))return
+ if(p.exit_code!==undefined&&result?.exit_code!==undefined&&p.exit_code!==result.exit_code)return
+ let code=p.exit_code!==undefined?p.exit_code:result?.exit_code
+ if(code===undefined){
+  const status=/^(?:Chunk ID: [\w-]+\r?\n)?Wall time: \d+(?:\.\d+)? seconds\r?\nProcess exited with code (-?\d+)\r?\n(?:Original token count: \d+\r?\n)?Output:(?:\r?\n|$)/.exec(text)||
+   /^Exit code: (-?\d+)\r?\nWall time: \d+(?:\.\d+)? seconds\r?\nOutput:(?:\r?\n|$)/.exec(text)
+  if(status)code=Number(status[1])
+ }
+ if(Number.isSafeInteger(code))return code===0?'exit':'error'
+}
+function finishDispatch(s,p,t){
+ const hits=s.cliPending?.filter(i=>s.rows[i][9]===p.call_id)
+ if(!hits?.length)return
+ s.cliPending=s.cliPending.filter(i=>s.rows[i][9]!==p.call_id)
+ if(hits.length!==1)return
+ const i=hits[0],row=s.rows[i]
+ if(row[2]!=='dispatch'||!row[3].startsWith('cli:')||t<row[0]||t-row[0]>86400000)return
+ const exit=cliExit(p)
+ if(!exit)return
+ s.rows[i]=row.slice()
+ s.rows[i][11]=[t,exit]
+}
 function record(s,e){
  const p=e?.payload,t=Date.parse(e?.timestamp)
  if(!p||!Number.isFinite(t))return
@@ -81,9 +111,16 @@ function record(s,e){
     s.rows[i][10]=label
    }
   }
- }else if(['function_call','custom_tool_call'].includes(p.type))action(s,p,t)
- else if(['task_started','task_complete','turn_aborted'].includes(p.type)||e.type==='compacted'){
+ }else if(['function_call','custom_tool_call'].includes(p.type)){
+  action(s,p,t)
+  // Token usage may arrive before tool completion. Persist only row indices.
+  if(p.type==='function_call'&&s.rows.at(-1)[2]==='dispatch'&&typeof p.call_id==='string'&&p.call_id)
+   (s.cliPending??=[]).push(s.rows.length-1)
+ }else if(e.type==='response_item'&&p.type==='function_call_output'){
+  finishDispatch(s,p,t)
+ }else if(['task_started','task_complete','turn_aborted'].includes(p.type)||e.type==='compacted'){
   s.pending=[]
+  delete s.cliPending
   if(e.type!=='compacted')s.turnModel=''
  }
  else if(p.type==='token_count'){
@@ -110,7 +147,16 @@ const codexHeader=/session_meta|turn_context|token_usage_record|_call"|token_cou
 // Buffer only matching records. A multi-MB image result should not be joined or decoded.
 async function readLines(file,s,consume,header,stream=file.slice(s.offset).stream()){
  let pos=s.offset,parts=[],length=0,skip=false,yielded=Date.now()
- const relevant=bytes=>!header||header.test(decoder.decode(bytes.subarray(0,384)))
+ function relevant(bytes){
+  if(!header)return true
+  const prefix=decoder.decode(bytes.subarray(0,384))
+  if(header===codexHeader&&/"type"\s*:\s*"function_call_output"/.test(prefix)){
+   if(!s.cliPending?.length)return false
+   const call=/"call_id"\s*:\s*"([^"\\]+)"/.exec(prefix)?.[1]
+   return !!call&&s.cliPending.some(i=>s.rows[i][9]===call)
+  }
+  return header.test(prefix)
+ }
  for await(const chunk of stream){
   let start=0
   while(start<chunk.length){
@@ -137,7 +183,7 @@ async function readLines(file,s,consume,header,stream=file.slice(s.offset).strea
    parts=[];length=0;skip=false;start=end+1
   }
   pos+=chunk.length
-  if(Date.now()-yielded>60){
+  if(Date.now()-yielded>60&&typeof setTimeout==='function'){
    await new Promise(resolve=>setTimeout(resolve,0))
    yielded=Date.now()
   }
@@ -208,9 +254,15 @@ async function read({key,h,archive}){
     // Codex appends can change the usage of pending calls as well as adding rows.
     if(family==='Codex')from=s.pending[0]??s.rows.length
     s={...s,rows:s.rows.slice(),pending:s.pending.slice()}
+    if(s.cliPending)s.cliPending=s.cliPending.slice()
     if(s.requests)s.requests=structuredClone(s.requests)
    }
    await scan(file,s)
+   // A late terminal status can update a row older than the pending usage.
+   if(from){
+    const before=sessions.get(key)
+    for(const i of before.cliPending||[])if(s.rows[i]!==before.rows[i])from=Math.min(from,i)
+   }
    if(db)await request(db.transaction('files','readwrite').objectStore('files').put(s,fileKey(key))).catch(()=>{cacheWarning=true})
   }
   if(changed||!sessions.has(key)){

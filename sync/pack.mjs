@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto'
 import {addModel} from '../docs/model-ids.mjs'
+import {addReturn} from '../docs/return-times.mjs'
 
 // Public vocabulary only. Never copy through an arbitrary event, tool, object or usage map.
 const families = new Set(['Codex', 'Claude', 'Gemini', 'OpenCode', 'CodeBuddy', 'DeepSeek Harness', 'Antigravity'])
@@ -96,6 +97,7 @@ export function pack(session, secret, deviceId, platform) {
     const detail = purpose === 'Scripts' && interpreters.has(row[7]) ? row[7] : ''
     part.rows.push([row[0],id,row[2],dest,tool,items,purpose,detail,usage(row[8],alias),call])
     addModel(part,row[10])
+    addReturn(part,family,row[11])
   }
   flush()
   return batches

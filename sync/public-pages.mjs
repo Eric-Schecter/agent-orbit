@@ -2,6 +2,7 @@
 import {createHmac} from 'node:crypto'
 import {gzipSync} from 'node:zlib'
 import {addModel} from '../docs/model-ids.mjs'
+import {addReturn,validReturns} from '../docs/return-times.mjs'
 
 export const hourMs=3600000
 const maxEncoded=200*1024,maxDecoded=1536*1024,tailRows=256
@@ -16,11 +17,12 @@ export function hourPages(hour,fragments,secret,edgeMs=0,closed=false){
   const session=JSON.parse(b.payload)
   if(session.project!=='Public')throw Error('Only public fragments can be merged')
   if('deviceId' in session||'devicePlatform' in session)throw Error('Device metadata is private')
+  const receipts=validReturns(session)?session.returns:null
   for(const [i,r] of session.rows.entries()){
    if(Math.floor(r[0]/hourMs)!==hour||r[4]!=='tool'||r[7]!==''||
      !r[5].every(o=>o.label===(o.type==='file'?'File':'Terminal')))
     throw Error('Invalid public fragment')
-   events.push({row:r,session,label:session.models?.[i]})
+   events.push({row:r,session,label:session.models?.[i],receipt:receipts?.[i]})
   }
  }
  if(!events.length)return []
@@ -30,7 +32,7 @@ export function hourPages(hour,fragments,secret,edgeMs=0,closed=false){
  function write(part,slot){
   const groups=[],last=new Map()
   let objects=0
-  for(const {row,session,label} of part){
+  for(const {row,session,label,receipt} of part){
    const {family,id,role,parent}=session
    let group=last.get(id)
    // Individual frames retain the existing browser validator's limits.
@@ -42,6 +44,7 @@ export function hourPages(hour,fragments,secret,edgeMs=0,closed=false){
    }
    group.frame.rows.push(row)
    addModel(group.frame,label)
+   addReturn(group.frame,family,receipt)
    group.objects+=row[5].length
    objects+=row[5].length
   }

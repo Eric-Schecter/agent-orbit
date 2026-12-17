@@ -67,7 +67,7 @@ async function main(){
  const guests=process.argv.includes('--public')?
   publicSync({...options,includeModels:process.argv.includes('--public-models'),
    commit:publicStore(config.projectId,auth.token),retire:legacyPublicStore(config.projectId,auth.token)}):null
- async function loop(name,delay,run){
+ async function loop(name,delay,run,minRetry=5000){
   let backoff=0
   do{
    const started=Date.now()
@@ -77,7 +77,7 @@ async function main(){
     backoff=0
    }catch(e){
     if(action==='once')throw e
-    backoff=e.status===429?900000:Math.min(Math.max(5000,backoff*2),300000)
+    backoff=e.status===429?900000:Math.min(Math.max(minRetry,backoff*2),300000)
     console.error(new Date().toISOString(),name,'sync paused',code(e),'retry in',backoff/1000,'s')
    }
    if(action==='once')break
@@ -97,7 +97,10 @@ async function main(){
  const host=windowsHost(process.argv)
  const jobs=[loop('live',5000,()=>collect(false)),loop('history',15*60000,()=>collect('only'))]
  if(host)jobs.push(loop('windows',30000,()=>receiveWindows(host,options,guests?.changed,action==='once')))
- if(guests&&action==='watch')jobs.push(loop('public',10000,guests.flush))
+ if(guests&&action==='watch'){
+  jobs.push(loop('public',10000,guests.flushCurrent))
+  jobs.push(loop('legacy public cleanup',300000,guests.cleanupLegacy,300000))
+ }
  await Promise.all(jobs)
  if(guests&&action==='once')await loop('public',0,guests.flush)
 }

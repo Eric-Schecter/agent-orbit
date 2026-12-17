@@ -20,7 +20,7 @@ aside{display:flex;flex-direction:column;min-height:0}.feedhead{padding:17px 16p
 .timeline{padding:8px 0 0}.controls{gap:10px}#play{background:#83d6ff;border:0;color:#0a1c2a;border-radius:50%;height:36px;width:36px;padding:0;font-size:16px}#clock{font-size:18px}#date{margin-left:7px}#speed{font-size:12px;padding:7px 9px}#track{height:clamp(80px,11vh,110px);position:relative;margin:8px 0 4px}#seek{touch-action:none;position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:ew-resize}#range{font-size:11px;color:#92a3bc}
 #detail{pointer-events:auto;padding:5px 9px;background:#172337;border-color:#394e65;font-size:12px}
 #detail:hover{border-color:#63819e}
-#detail::before{content:'←';margin-right:6px;color:var(--blue)}
+#detail:not(.overview)::before{content:'←';margin-right:6px;color:var(--blue)}
 @media(max-width:900px){.workspace{grid-template-columns:1fr 265px}.metrics{gap:10px}.metrics b{font-size:16px}.brand small,#health{display:none}.legend{gap:8px}.title{gap:5px}}
 @media(max-width:720px){body{height:auto}main{flex:auto;grid-template-rows:auto auto auto}.workspace{display:contents}.stage{height:415px}aside{height:340px;grid-row:4}.timeline{grid-row:3;padding:12px}.row{flex-wrap:wrap}.metrics{width:100%;justify-content:space-between}.legend{font-size:10px;left:10px}nav button{padding:7px 10px}.overlay{inset:15px 12px auto}#date{display:none}}
 
@@ -183,7 +183,8 @@ body:not(.welcome) #landing,.welcome #closeSources{display:none}
 #legend .arcKey:before{content:'';width:10px;height:10px;border:2px solid #77bdff;border-top-color:#52dfca;border-right-color:#52dfca;border-radius:50%;transform:rotate(-45deg)}
 @container (max-width:690px){.overlay:has(#branchMetric:not([hidden])) #heading{display:none}}
 @container (max-width:415px){
- .overlay:has(#branchMetric:not([hidden])) #detail{font-size:0;padding:4px 8px}
+ .overlay:has(#branchMetric:not([hidden])) #detail:not(.overview){font-size:0;padding:4px 8px}
+ #detail.overview{font-size:11px;padding:4px 6px}
  .overlay:has(#branchMetric:not([hidden])) #detail:before{font-size:15px;margin:0}
 }
 #branchTabs:not([hidden])~#filter{min-width:0}
@@ -310,6 +311,13 @@ body:has(#orbitScene.openSand:not([hidden])){background:radial-gradient(ellipse 
  #orbitCache:not([hidden]){font-size:12px}
  #orbitCaption,#orbitReset{font-size:11px}
 }
+#feed .evidence{grid-column:2/4;display:flex;align-items:center;gap:6px;color:#77dfc6;font-size:11px;line-height:1.3}
+#feed .evidence:before,.timelineKey .evidenceKey:before{content:"";width:18px;height:0;flex:none;border-top:2px solid currentColor;background:none}
+.timelineKey .evidenceKey{color:#77dfc6}
+#feed .evidence.inferred,.timelineKey .evidenceKey.inferred{color:#ffc083}
+#feed .evidence.inferred:before,.timelineKey .evidenceKey.inferred:before{border-top-style:dashed}
+#feed .evidence.returnError,.timelineKey .evidenceKey.returnError{color:#ff939e}
+.timelineKey [hidden]{display:none}
 </style>
 <body class="welcome">
 <header id="toolbar">
@@ -368,8 +376,8 @@ body:has(#orbitScene.openSand:not([hidden])){background:radial-gradient(ellipse 
  <div id="graphControls"><select id="activityScope" aria-label="Activity scope" title="Filter the graph, event feed and timeline">
  <option value="">All activity</option>
  <option value="interactions">Agent interactions</option>
- <option value="cross">Cross-agent</option>
- <option value="subagents">Subagents</option>
+ <option value="cross" title="Recorded requests and matched recipient activity">Cross-agent</option>
+ <option value="subagents" title="Subagent work, replies and parent instructions">Subagents</option>
  <option value="messages">Messages</option>
 </select>
 <a id="modelLink" class="viewLink" href="#models" aria-controls="modelsPage">Models</a>
@@ -399,7 +407,7 @@ body:has(#orbitScene.openSand:not([hidden])){background:radial-gradient(ellipse 
 <section id="modelsPage" hidden>
  <div class="row" id="reportBar">
   <div id="modelControls">
-   <a href="#" id="backGraph" class="viewLink">← Graph</a>
+   <a href="#" id="backGraph" class="viewLink">Graph</a>
    <a href="#models" class="viewLink" id="toModels">Models</a>
    <a href="#orbit" class="viewLink" id="toOrbit">Token</a>
   </div>
@@ -416,7 +424,14 @@ body:has(#orbitScene.openSand:not([hidden])){background:radial-gradient(ellipse 
  <div class="empty" id="noUsage">No recorded token usage for this selection.</div></div>
 </section>
 <section class="timeline">
-<div class="timelineKey" aria-label="Independent scales per time bin"><span>Events ↑ <b id="eventPeak"></b></span><span class="linked" title="Event bars containing a recorded destination">With links</span><span class="tokens">Tokens ↓ <b id="tokenPeak"></b></span></div>
+<div class="timelineKey" aria-label="Independent scales per time bin">
+ <span>Events ↑ <b id="eventPeak"></b></span>
+ <span id="linkedKey" class="linked" title="Event bars containing a recorded destination">With links</span>
+ <span id="confirmedKey" class="evidenceKey" hidden title="Recorded request, session link or return">Confirmed</span>
+ <span id="inferredKey" class="evidenceKey inferred" hidden title="Session matched by timing, or a reply without a recorded receipt">Inferred</span>
+ <span id="returnErrorKey" class="evidenceKey returnError" hidden title="The caller recorded a failed invocation">Error</span>
+ <span class="tokens">Tokens ↓ <b id="tokenPeak"></b></span>
+</div>
 <div id="track"><canvas id="bars"></canvas><span id="barGuide" hidden></span><input type="range" min="0" max="100000" id="seek" aria-label="Playback position"></div><div class="row" id="range"></div></section>
 </main>
 <div id="barTip" role="tooltip" hidden>
@@ -454,8 +469,8 @@ function tokenMeter(row,u,max,selected=false){
  box.setAttribute('aria-label',desc+' '+detail)
 }
 // The source and destination are ordered as recorded, including replies.
-const flowColors={spawn:'#ffbd75',stop:'#ff7186',dispatch:'#ffb568',reply:'#60ebbf',message:'#70bcff',failure:'#ff7186'}
-const flowNames={spawn:'Spawn',stop:'Stop',dispatch:'Delegate',reply:'Reply',message:'Message',failure:'Failed'}
+const flowColors={spawn:'#ffbd75',stop:'#ff7186',dispatch:'#ffb568',reply:'#60ebbf',message:'#70bcff',failure:'#ff7186',returned:'#77dfc6',inferredReturn:'#ffc083',returnError:'#ff939e'}
+const flowNames={spawn:'Spawn',stop:'Stop',dispatch:'Delegate',reply:'Reply',message:'Message',failure:'Failed',returned:'Return',inferredReturn:'Inferred',returnError:'Error'}
 function callStats(events,limit,family){
  const stats=new Map()
  function add(a,b,key){
@@ -476,18 +491,22 @@ function callStats(events,limit,family){
   return '\nCalled  '+list(s.out)+'\nCalled by  '+list(s.into)
  }
 }
-function flowMark(c,path,k,col,caption=true){
- const [x,y]=path(.5),[a,b]=path(.64),[d,e]=path(.65)
+function flowMark(c,path,k,col,caption,head,scale=1){
+ const [a,b]=head,[d,e]=path(.65)
  const angle=Math.atan2(e-b,d-a)
  c.save();c.globalAlpha=1;c.translate(a,b);c.rotate(angle)
+ if(scale!==1)c.scale(scale,scale)
  c.fillStyle=col;c.beginPath();c.moveTo(7,0);c.lineTo(-5,-5);c.lineTo(-2,0);c.lineTo(-5,5);c.closePath();c.fill()
  c.restore()
  if(!caption)return
+ const [x,y]=path(.5)
  c.save();c.translate(x,y)
  const dir=1
  c.translate(-Math.sin(angle)*dir*14,Math.cos(angle)*dir*14)
- c.fillStyle='#081420f5';c.beginPath();c.roundRect(-17,-9,34,18,5);c.fill()
- c.textAlign='center';c.font='600 11px -apple-system,sans-serif';c.fillStyle=col;c.fillText(flowNames[k],0,4);c.restore()
+ c.textAlign='center';c.font='600 11px -apple-system,sans-serif'
+ const width=c.measureText(flowNames[k]).width+10
+ c.fillStyle='#081420f5';c.beginPath();c.roundRect(-width/2,-9,width,18,5);c.fill()
+ c.fillStyle=col;c.fillText(flowNames[k],0,4);c.restore()
 }
 function failedPulse(c,n,f){
  if(f<0||f>=1)return
@@ -503,14 +522,15 @@ function clearLegacyRoute(){
 clearLegacyRoute()
 window.addEventListener('hashchange',clearLegacyRoute)
 </script>
-<script src="./sources.js?v=local8"></script>
-<script src="./session-tree.js?v=5"></script>
+<script src="./sources.js?v=local9-returns"></script>
+<script src="./session-tree.js?v=6-ag-links"></script>
 <script src="./usage.js?v=3"></script>
-<script src="./branch-metrics.js?v=5"></script>
-<script src="./branches.js?v=8"></script>
-<script src="./branch-graph.js?v=6"></script>
+<script src="./branch-metrics.js?v=6-subagents"></script>
+<script src="./branches.js?v=9-subagents"></script>
+<script src="./branch-graph.js?v=9-subagents"></script>
 <script src="./devices.js?v=4"></script>
-<script src="./network.js?v=cloud40-subagent-tip"></script>
+<script src="./cross-activity.js?v=2-returns"></script>
+<script src="./network.js?v=cloud48-navigation"></script>
 <script src="./models.js?v=13-arrival"></script>
 </body>
 </html>

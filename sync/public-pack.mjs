@@ -1,6 +1,7 @@
 import {createHmac} from 'node:crypto'
 import {pack} from './pack.mjs'
 import {addModel} from '../docs/model-ids.mjs'
+import {addReturn} from '../docs/return-times.mjs'
 
 const hour=3600000
 export const publicWindowMs=7*24*hour
@@ -15,7 +16,7 @@ export function packPublic(session,secret,now=Date.now(),includeModels=false){
  const result=[]
  for(const batch of pack(session,key)){
   if(batch.toMs<cutoff||batch.fromMs>now)continue
-  const {family,id,role,parent,rows,models}=JSON.parse(batch.payload)
+  const {family,id,role,parent,rows,models,returns}=JSON.parse(batch.payload)
   const buckets=new Map()
   for(const [i,row] of rows.entries()){
    const [time,actor,kind,target,,items,purpose,,usage,call]=row
@@ -27,6 +28,8 @@ export function packPublic(session,secret,now=Date.now(),includeModels=false){
    const part=buckets.get(bucket)
    part.rows.push([time,actor,kind,target,'tool',objects,purpose,'',usage,call])
    if(includeModels)addModel(part,models?.[i])
+   const receipt=returns?.[i]
+   addReturn(part,family,receipt&&receipt[0]<=now?receipt:null)
   }
   // A long-running session can span days. Each document covers at most one
   // UTC hour, and its oldest event controls the read deadline in Firestore.

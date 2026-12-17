@@ -120,3 +120,20 @@ await snapshot(key,[...times,base+501])
 upgraded.changed(key)
 assert.equal((await upgraded.flush(nextHour+20000)).writes,1)
 assert.deepEqual(contents(),[...times,base+501])
+
+// A denied legacy cleanup must not block a late return on a current page.
+await writeFile(join(dir,'public-sent-v1.json'),JSON.stringify({[old]:{toMs:weekAgo}}))
+const fresh=publicSync({dir,secret,commit,retire:async()=>{throw Object.assign(Error('denied'),{status:403})}})
+await assert.rejects(fresh.cleanupLegacy(nextHour+30000),{status:403})
+const request=[base,'a','dispatch','cli:Claude','exec_command',[],'Collaboration','',null,'dispatch']
+async function publish(){
+ await writeFile(join(source,key),JSON.stringify({id:key,family:'Codex',project:'private',rows:[request]}))
+ fresh.changed(key)
+ return fresh.flushCurrent(nextHour+30000)
+}
+assert.equal((await publish()).writes,1)
+request[11]=[base+5000,'exit']
+assert.equal((await publish()).writes,1)
+assert.deepEqual(contents(),[base])
+assert.equal((await publish()).writes,0)
+await assert.rejects(fresh.cleanupLegacy(nextHour+30000),{status:403})
